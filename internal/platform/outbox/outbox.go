@@ -167,8 +167,9 @@ func (o *Outbox) Run(app core.App) (sent int, err error) {
 		sendErr := o.SendNow(app, r.GetString("recipient"), r.GetString("template"), data)
 		attempts := r.GetInt("attempts") + 1
 		r.Set("attempts", attempts)
-		if sendErr == nil || attempts >= o.MaxAttempts {
+		if sendErr == nil {
 			// Data keys starting with "secret_" (e.g. a confirmation link) stay only until the mail is out.
+			// An abandoned job keeps them, so a retry from the operations page still works.
 			for k := range data {
 				if strings.HasPrefix(k, "secret_") {
 					delete(data, k)
