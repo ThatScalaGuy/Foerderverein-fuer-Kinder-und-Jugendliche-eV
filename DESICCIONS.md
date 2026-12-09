@@ -92,8 +92,8 @@ The Playwright tests run the Vite dev server on a phone viewport and answer `/ap
 ## D20 · English code, German contract
 Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.
 
-## D21 · Holiday day page uses the day id
-`/intern/ferien/{zeitraum}/tag/{id}` takes the day record id, not the date. The API filters by id (`?tag=`), and an id stays valid when a day is moved. The doc names `{datum}`; the page shows the date in the heading.
+## D21 · Holiday day page: date in the URL, id in the API
+`/intern/ferien/{zeitraum}/tag/{datum}` takes the date, as seiten-und-api.md names it. The page finds the day of the period with that date and asks the API by day id (`?tag=`), because an id stays valid when a day is moved.
 
 ## D22 · Text versions are checked on the server
 Public forms must send a published version of the privacy and mandate text; version 0 is only valid while no text exists. Staff entries in S3 come from paper and skip the privacy check. Board mandate entries in S2 must send the current mandate version.

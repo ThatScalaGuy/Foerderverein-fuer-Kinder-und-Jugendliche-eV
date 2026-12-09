@@ -75,7 +75,7 @@ void startIntern(
     { path: '/intern/ferien/:slug/buchungen', render: (p) => html`<bt-buchungen .slug=${p.slug}></bt-buchungen>` },
     { path: '/intern/ferien/:slug/buchungen/neu', render: (p) => html`<bt-buchung-erfassen .slug=${p.slug}></bt-buchung-erfassen>` },
     { path: '/intern/ferien/:slug/buchungen/:bid', render: (p) => html`<bt-buchung .slug=${p.slug} .bid=${p.bid}></bt-buchung>` },
-    { path: '/intern/ferien/:slug/tag/:tag', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .day=${p.tag}></bt-ferien-tag>` },
+    { path: '/intern/ferien/:slug/tag/:datum', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .date=${p.datum}></bt-ferien-tag>` },
     ...opsRoutes(true, true),
   ],
   TEAM,

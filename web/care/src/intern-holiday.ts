@@ -1,7 +1,7 @@
 // Internal holiday pages: periods, days and capacity, occupancy, bookings, day list.
 
 import { html, nothing } from 'lit'
-import { api, query } from '../../ui/src/api'
+import { api, query, ApiError } from '../../ui/src/api'
 import { Page, stamp } from '../../ui/src/page'
 import { instant, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
 import { navigate } from '../../ui/src/router'
@@ -146,7 +146,7 @@ export class BtOccupancy extends Page {
         <thead><tr><th>Tag</th><th>Plätze</th><th>gebucht</th><th>frei</th><th>Warteliste</th><th class="no-print"></th></tr></thead>
         <tbody>${d.tage.map((t) => html`<tr class=${t.frei <= 0 ? 'full' : ''}>
           <td>${weekdayDay(t.datum)}</td><td>${t.kapazitaet}</td><td>${t.gebucht ?? 0}</td><td>${t.frei}</td><td>${t.warteliste ?? 0}</td>
-          <td class="no-print"><a href=${`/intern/ferien/${this.slug}/tag/${t.id}`}>Tagesliste</a></td></tr>`)}</tbody>
+          <td class="no-print"><a href=${`/intern/ferien/${this.slug}/tag/${t.datum}`}>Tagesliste</a></td></tr>`)}</tbody>
       </table></div>
       <p class="buttons no-print"><button type="button" @click=${() => window.print()}>Drucken</button></p>`
   }
@@ -351,12 +351,18 @@ interface HolidayParticipant {
   status: string
 }
 
+/** bt-ferien-tag shows the list of one day. The URL holds the date; the API takes the day id. */
 export class BtHolidayDay extends Page {
-  static properties = { slug: {}, day: {} }
+  static properties = { slug: {}, date: {} }
   declare slug: string
-  declare day: string
+  declare date: string
+  day = ''
   d: { datum: string; zeitraum: string; kapazitaet: number; gebucht: number; frei: number; erstellt: string; teilnehmer: HolidayParticipant[] } | null = null
   async load() {
+    const p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`)
+    const t = p.tage.find((x) => x.datum === this.date)
+    if (!t) throw new ApiError(404, 'nicht_gefunden', 'An diesem Datum hat der Zeitraum keinen Betreuungstag.')
+    this.day = t.id
     this.d = await api.get(`/intern/ferien/tagesliste${query({ tag: this.day })}`)
   }
   view() {
