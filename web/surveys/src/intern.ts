@@ -103,7 +103,11 @@ class AbEditor extends Page {
           </p>`
         : nothing}
       ${closed
-        ? html`<p>Beendete Umfragen lassen sich nicht mehr ändern. Sie werden nach der Löschfrist mit allen Antworten gelöscht.</p>`
+        ? html`<p>Beendete Umfragen werden nach der Löschfrist mit allen Antworten gelöscht. Zum erneuten Öffnen zuerst eine neue Frist setzen.</p>
+          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/abfragen/${s!.id}`, { frist: fromLocalInput(this.f.frist) ?? '' }), 'Frist gespeichert.') }}>
+            <fv-feld label="Antworten bis" type="datetime-local" .value=${this.f.frist} .error=${this.fe('frist')} @input=${set('frist')}></fv-feld>
+            <p class="buttons"><button class="primary" ?disabled=${this.busy}>Frist speichern</button></p>
+          </form>`
         : html`<form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
           <fv-feld label="Titel" required .value=${this.f.titel} .error=${this.fe('titel')} @input=${set('titel')}></fv-feld>
           <fv-feld label="Kennung" hint="Teil des Links, z. B. sommerfest-2027. Nach dem Öffnen nicht mehr änderbar." required ?disabled=${!!s && s.status !== 'entwurf'}
@@ -111,7 +115,7 @@ class AbEditor extends Page {
           <fv-feld label="Einleitung" type="textarea" .value=${this.f.einleitung} .error=${this.fe('einleitung')} @input=${set('einleitung')}></fv-feld>
           <fv-feld label="Antworten bis" type="datetime-local" .value=${this.f.frist} .error=${this.fe('frist')} @input=${set('frist')}></fv-feld>
           <h2>Fragen</h2>
-          ${s && s.antworten > 0 ? html`<p class="hint">Es gibt schon Antworten. Eine Änderung der Fragen ergibt eine neue Fassung; frühere Antworten bleiben ihrer Fassung zugeordnet.</p>` : nothing}
+          ${s && (s.antworten > 0 || s.status === 'offen') ? html`<p class="hint">Eine Änderung der Fragen ergibt jetzt eine neue Fassung. Frühere Antworten bleiben ihrer Fassung zugeordnet.</p>` : nothing}
           ${this.fe('felder') ? html`<p class="error-text">Bitte 1 bis 50 Fragen angeben.</p>` : nothing}
           ${this.fields.map((x, i) => html`<fieldset><legend>Frage ${i + 1}</legend>
             <fv-auswahl label="Art" .value=${x.art} .options=${Object.entries(kindLabel).map(([value, label]) => ({ value, label }))}

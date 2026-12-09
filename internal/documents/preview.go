@@ -15,8 +15,12 @@ import (
 // previewWidth is the width of a preview image in pixels.
 const previewWidth = 480
 
-// maxPixels limits decoding, so a small file that claims a huge image cannot fill the memory.
-const maxPixels = 40_000_000
+// maxPixels limits decoding: a decoded image takes up to 8 bytes per pixel (16-bit PNG), so 24 MP
+// is at most about 200 MB. Larger photos get no preview.
+const maxPixels = 24_000_000
+
+// decodeSlot lets only one preview decode run at a time, so parallel requests cannot add up.
+var decodeSlot = make(chan struct{}, 1)
 
 var errNoPreview = errors.New("no preview")
 
@@ -33,6 +37,8 @@ func preview(r io.ReadSeeker) ([]byte, error) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
+	decodeSlot <- struct{}{}
+	defer func() { <-decodeSlot }()
 	src, _, err := image.Decode(r)
 	if err != nil {
 		return nil, errNoPreview

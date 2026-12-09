@@ -72,8 +72,9 @@ func fieldsOf(s *core.Record, version int) []Field {
 	return nil
 }
 
-// setFields stores new fields. Once the current version has answers, the old fields move to the
-// history and the version goes up, so earlier answers keep their meaning.
+// setFields stores new fields. Once the survey is open or has answers, the old fields move to the
+// history and the version goes up: earlier answers keep their meaning, and a form loaded before
+// the change is refused instead of being stored against questions nobody saw.
 func setFields(app core.App, s *core.Record, fields []Field) error {
 	old := fieldsOf(s, s.GetInt("version"))
 	a, _ := json.Marshal(old)
@@ -85,7 +86,7 @@ func setFields(app core.App, s *core.Record, fields []Field) error {
 	if err != nil {
 		return err
 	}
-	if n > 0 {
+	if n > 0 || s.GetString("status") == "open" {
 		var hist [][]Field
 		_ = s.UnmarshalJSONField("history", &hist)
 		s.Set("history", append(hist, old))

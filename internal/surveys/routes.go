@@ -263,12 +263,13 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		if err != nil {
 			return err
 		}
-		if x.GetString("status") == "closed" {
-			return web.Closed("Beendete Umfragen lassen sich nicht mehr ändern.")
-		}
 		var b surveyBody
 		if err := web.Read(e, &b); err != nil {
 			return err
+		}
+		// A closed survey takes only a new deadline, so it can be opened again.
+		if x.GetString("status") == "closed" && (b.Slug != nil || b.Title != nil || b.Intro != nil || b.Fields != nil) {
+			return web.Closed("Bei einer beendeten Umfrage lässt sich nur die Frist ändern.")
 		}
 		if b.Slug != nil && x.GetString("status") != "draft" && *b.Slug != x.GetString("slug") {
 			return web.Conflict("Die Kennung ist Teil des verschickten Links und lässt sich nach dem Öffnen nicht mehr ändern.")

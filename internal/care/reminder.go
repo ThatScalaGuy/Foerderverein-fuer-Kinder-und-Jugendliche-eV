@@ -1,6 +1,7 @@
 package care
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/pocketbase/pocketbase/core"
@@ -43,7 +44,9 @@ func reminderJSON(r *core.Record) map[string]any {
 // sendReminders mails the general form link to the chosen audience a few days before the
 // registration deadline. Once per deadline: a moved deadline gets a new reminder.
 // The mail holds no child or booking data; recipients are resolved now, as for any mailing.
+// A failing period (e.g. its audience day was deleted) does not stop the others.
 func sendReminders(s *app.Service, today string) error {
+	var errs []error
 	for _, k := range []struct{ coll, path string }{{"school_years", "mittag"}, {"holiday_periods", "ferien"}} {
 		recs, err := s.App.FindRecordsByFilter(k.coll, "status = 'open' && reminder_audience != '' && open_until != ''", "", 0, 0)
 		if err != nil {
@@ -70,11 +73,11 @@ func sendReminders(s *app.Service, today string) error {
 				return tx.Save(r)
 			})
 			if err != nil {
-				return err
+				errs = append(errs, fmt.Errorf("reminder %s %s: %w", k.coll, r.Id, err))
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // migrateClosedDays adds closing days to school years: no lunch care and no meals on these days.

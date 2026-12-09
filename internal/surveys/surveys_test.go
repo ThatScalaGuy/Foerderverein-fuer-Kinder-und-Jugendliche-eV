@@ -106,6 +106,12 @@ func TestSurveyFlow(t *testing.T) {
 	if st := env.Do("GET", "/api/v1/intern/abfragen/"+id, nil, &ed).Expect(t, 200).JSON(t)["status"]; st != "geschlossen" {
 		t.Fatal(st)
 	}
+	// Closed by the deadline: only a new deadline is allowed, then it opens again.
+	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"titel": "Neu"}, &ed).Expect(t, 409)
+	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
+	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"frist": env.Now.Add(time.Hour).Format(time.RFC3339)}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "geschlossen"}, &ed).Expect(t, 200)
 	env.Do("POST", "/api/v1/intern/betrieb/fristen/surveys/freigeben", nil, &ed).Expect(t, 204)
 	env.Now = now.Add(80 * 24 * time.Hour)
 	ed = env.Login("pflege", surveys.RoleEditor)
@@ -122,4 +128,20 @@ func TestSurveyFlow(t *testing.T) {
 	if n, _ := env.App.CountRecords("answers"); n != 0 {
 		t.Fatal("answers left", n)
 	}
+}
+
+// Changing the questions of an open survey raises the version even before the first answer,
+// so a form loaded before the change cannot be stored against the new questions.
+func TestOpenSurveyChangeRaisesVersion(t *testing.T) {
+	env, ed, id := setup(t)
+	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"felder": fields()[:4]}, &ed).Expect(t, 200) // draft: same version
+	env.Do("PUT", "/api/v1/intern/betrieb/fristen/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
+	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
+	changed := fields()[:4]
+	changed[2]["beschriftung"] = "Kommen Sie am Sonntag?"
+	d := env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"felder": changed}, &ed).Expect(t, 200).JSON(t)
+	if d["fassung"].(float64) != 2 {
+		t.Fatal(d["fassung"])
+	}
+	env.Do("POST", "/api/v1/abfragen/sommerfest/antworten", answer(key1, 1, "Samstag", nil, true, nil), nil).Expect(t, 409)
 }

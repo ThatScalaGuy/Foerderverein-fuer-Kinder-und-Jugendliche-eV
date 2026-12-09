@@ -173,6 +173,32 @@ func TestDeadlineReminder(t *testing.T) {
 	}
 }
 
+// A period whose audience is gone does not stop the reminders of the others.
+func TestReminderSkipsBrokenAudience(t *testing.T) {
+	f := setupLunch(t)
+	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}})
+	p := f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{"kennung": "aaa", "bezeichnung": "Ostern",
+		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(240 * time.Hour)}, &f.lead).Expect(t, 201).JSON(t)
+	pid := p["id"].(string)
+	f.env.Do("PUT", "/api/v1/intern/betrieb/fristen/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	f.env.Do("PUT", "/api/v1/intern/ferien/zeitraeume/"+pid+"/tage", []map[string]any{{"datum": "2027-03-29", "kapazitaet": 5}}, &f.lead).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+pid+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
+	day := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)["tage"].([]any)[0].(map[string]any)["id"].(string)
+	// School years run first, so the broken one is the school year.
+	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "ferientag:" + day, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+pid, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	f.env.Do("PUT", "/api/v1/intern/ferien/zeitraeume/"+pid+"/tage", []map[string]any{}, &f.lead).Expect(t, 200) // the audience day is gone
+	f.env.Now = now.Add(8 * 24 * time.Hour)
+	f.lead = f.env.Login("leitung", lead)
+	if err := care.SendReminders(f.env.S, clock.Today(f.env.Clock())); err == nil {
+		t.Fatal("broken audience not reported")
+	}
+	h := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)
+	if h["erinnerung"].(map[string]any)["gesendet_fuer"] == "" {
+		t.Fatal("holiday reminder blocked", h["erinnerung"])
+	}
+}
+
 // On a closing day the day list is empty and the kitchen orders nothing.
 func TestClosedDay(t *testing.T) {
 	f := setupLunch(t)
