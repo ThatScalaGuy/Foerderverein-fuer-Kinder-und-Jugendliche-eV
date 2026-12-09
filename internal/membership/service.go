@@ -173,8 +173,15 @@ func dataTypes() []retention.DataType {
 	return []retention.DataType{
 		{Name: "applications", Description: "Entschiedene Anträge (Rohdaten), Frist ab Entscheidung",
 			Candidates: decidedBefore("applications", "status = 'admitted' || status = 'rejected' || status = 'withdrawn'")},
-		{Name: "cancellations", Description: "Abgeschlossene Kündigungen, Frist ab Entscheidung",
-			Candidates: decidedBefore("cancellations", "status = 'confirmed' || status = 'refused' || status = 'withdrawn'")},
+		{Name: "cancellations", Description: "Abgeschlossene Kündigungen, Frist ab wirksamem Ende oder Zurückweisung",
+			Candidates: func(app core.App, cutoff string) ([]*core.Record, error) {
+				done, err := decidedBefore("cancellations", "status = 'refused' || status = 'withdrawn'")(app, cutoff)
+				if err != nil {
+					return nil, err
+				}
+				ended, err := app.FindRecordsByFilter("cancellations", "status = 'confirmed' && effective_on != '' && effective_on <= {:c}", "", 0, 0, dbx.Params{"c": cutoff})
+				return append(done, ended...), err
+			}},
 		{Name: "mandates", Description: "Beendete oder ersetzte Mandate, Frist ab Ende",
 			Candidates: func(app core.App, cutoff string) ([]*core.Record, error) {
 				return app.FindRecordsByFilter("mandates", "status != 'active' && ended_on != '' && ended_on <= {:c}", "", 0, 0, dbx.Params{"c": cutoff})

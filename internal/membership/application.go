@@ -15,6 +15,7 @@ import (
 	"github.com/thatscalaguy/foerderverein/internal/platform/crypt"
 	"github.com/thatscalaguy/foerderverein/internal/platform/guard"
 	"github.com/thatscalaguy/foerderverein/internal/platform/outbox"
+	"github.com/thatscalaguy/foerderverein/internal/platform/texts"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -144,6 +145,12 @@ func (in *ApplicationInput) validate() error {
 	return f.Err()
 }
 
+// checkVersions rejects text versions that were never published: the stored version is the mandate evidence.
+func checkVersions(app core.App, f web.Fields, mandate, privacy int) {
+	f.If(!texts.Exists(app, TextMandate, mandate), "mandat_fassung", "ungueltig")
+	f.If(privacy >= 0 && !texts.Exists(app, TextPrivacy, privacy), "datenschutz_fassung", "ungueltig")
+}
+
 // hash leaves the IBAN out: a plain checksum over it would be guessable from the other fields.
 func (in ApplicationInput) hash() string {
 	c := in
@@ -161,6 +168,11 @@ func (m *Membership) Submit(app core.App, in ApplicationInput) error {
 	if err := in.validate(); err != nil {
 		return err
 	}
+	f := web.Fields{}
+	checkVersions(app, f, in.MandateVersion, in.PrivacyVersion)
+	if err := f.Err(); err != nil {
+		return err
+	}
 	hash := in.hash()
 	cipher, last4, err := m.encryptIBAN(in.IBAN)
 	if err != nil {
@@ -168,7 +180,12 @@ func (m *Membership) Submit(app core.App, in ApplicationInput) error {
 	}
 	return app.RunInTransaction(func(tx core.App) error {
 		if prev, err := tx.FindFirstRecordByData("applications", "request_key", in.RequestKey); err == nil {
-			if prev.GetString("content_hash") != hash {
+			// The IBAN is not in the hash, so compare it in plain text.
+			old, err := m.Keys.Decrypt(prev.GetString("iban_cipher"))
+			if err != nil {
+				return err
+			}
+			if prev.GetString("content_hash") != hash || old != in.IBAN {
 				return web.Conflict("Dieser Vorgang wurde bereits mit anderen Angaben gesendet. Bitte laden Sie das Formular neu.")
 			}
 			return nil
@@ -281,11 +298,32 @@ func nextNumber(tx core.App) (int, error) {
 	return n, tx.Save(c)
 }
 
+// nextMandateSeq counts per member number. A counter, not a row count: deleted mandates must not free their reference.
+func nextMandateSeq(tx core.App, number int) (int, error) {
+	name := fmt.Sprintf("mandate_%d", number)
+	c, err := tx.FindFirstRecordByData("counters", "name", name)
+	if err != nil {
+		col, err := tx.FindCachedCollectionByNameOrId("counters")
+		if err != nil {
+			return 0, err
+		}
+		c = core.NewRecord(col)
+		c.Set("name", name)
+	}
+	n, err := tx.CountRecords("mandates", dbx.HashExp{"member_number": number})
+	if err != nil {
+		return 0, err
+	}
+	seq := max(c.GetInt("value"), int(n)) + 1
+	c.Set("value", seq)
+	return seq, tx.Save(c)
+}
+
 // Reference builds the mandate reference from the member number and a running suffix.
 func Reference(number, seq int) string { return fmt.Sprintf("FV-%06d-%d", number, seq) }
 
 func addMandate(tx core.App, member *core.Record, holder, cipher, last4 string, version int, evidence map[string]any, now time.Time) (*core.Record, error) {
-	n, err := tx.CountRecords("mandates", dbx.HashExp{"member_number": member.GetInt("member_number")})
+	seq, err := nextMandateSeq(tx, member.GetInt("member_number"))
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +338,7 @@ func addMandate(tx core.App, member *core.Record, holder, cipher, last4 string, 
 	md := core.NewRecord(col)
 	md.Set("member", member.Id)
 	md.Set("member_number", member.GetInt("member_number"))
-	md.Set("reference", Reference(member.GetInt("member_number"), int(n)+1))
+	md.Set("reference", Reference(member.GetInt("member_number"), seq))
 	md.Set("account_holder", holder)
 	md.Set("iban_cipher", cipher)
 	md.Set("iban_last4", last4)

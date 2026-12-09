@@ -245,16 +245,16 @@ func (x audiences) List(app core.App) ([][2]string, error) {
 func dataTypes() []retention.DataType {
 	return []retention.DataType{
 		{
-			Name: DataLunch, Description: "Mittagsanmeldungen eines archivierten Schuljahrs, Frist ab Ende des Schuljahrs",
+			Name: DataLunch, Description: "Mittagsanmeldungen, Frist ab Ende des Schuljahrs",
 			Candidates: func(app core.App, cutoff string) ([]*core.Record, error) {
-				return app.FindRecordsByFilter("school_years", "status = 'archived' && ends_on <= {:c}", "", 0, 0, dbx.Params{"c": cutoff})
+				return app.FindRecordsByFilter("school_years", "status != 'draft' && ends_on != '' && ends_on <= {:c}", "", 0, 0, dbx.Params{"c": cutoff})
 			},
 		},
 		{
-			Name: DataHoliday, Description: "Ferienbuchungen eines archivierten Zeitraums, Frist ab letztem Tag des Zeitraums",
+			Name: DataHoliday, Description: "Ferienbuchungen, Frist ab letztem Tag des Zeitraums",
 			Candidates: func(app core.App, cutoff string) ([]*core.Record, error) {
 				var ids []string
-				err := app.DB().NewQuery(`SELECT p.id FROM holiday_periods p WHERE p.status = 'archived'
+				err := app.DB().NewQuery(`SELECT p.id FROM holiday_periods p WHERE p.status != 'draft'
 					AND (SELECT MAX(d.date) FROM holiday_days d WHERE d.period = p.id) <= {:c}`).Bind(dbx.Params{"c": cutoff}).Column(&ids)
 				if err != nil || len(ids) == 0 {
 					return nil, err

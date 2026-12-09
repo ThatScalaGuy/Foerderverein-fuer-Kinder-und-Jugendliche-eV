@@ -318,6 +318,11 @@ func TestExportsAndRoles(t *testing.T) {
 	f.env.Do("GET", "/api/v1/intern/ferien/export/buchungen.xlsx?zeitraum="+f.period, nil, &f.lead).Expect(t, 200)
 	// Archive: the team no longer sees the period.
 	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "geschlossen"}, &f.lead).Expect(t, 200)
+	// Archiving waits until the last day is over.
+	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 409)
+	last, _ := time.Parse("2006-01-02", f.dates[len(f.dates)-1])
+	f.env.Now = last.Add(36 * time.Hour)
+	f.lead, f.team = f.env.Login("leitung", lead), f.env.Login("team", team)
 	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 200)
 	f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period, nil, &f.team).Expect(t, 404)
 	f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period, nil, &f.lead).Expect(t, 200)

@@ -227,8 +227,8 @@ func (m *Membership) Revoke(app core.App, memberID string, who *access.Person) e
 		if mem.GetString("status") != "cancelled" || mem.GetString("exit_on") < clock.Today(m.Clock) {
 			return web.Conflict("Es gibt keine Kündigung, die noch zurückgenommen werden kann.")
 		}
-		if _, err := tx.DB().NewQuery("UPDATE cancellations SET status = 'withdrawn' WHERE member_id = {:m} AND status = 'confirmed'").
-			Bind(dbx.Params{"m": mem.Id}).Execute(); err != nil {
+		if _, err := tx.DB().NewQuery("UPDATE cancellations SET status = 'withdrawn', decided_at = {:t} WHERE member_id = {:m} AND status = 'confirmed'").
+			Bind(dbx.Params{"m": mem.Id, "t": clock.DB(m.Clock().UTC())}).Execute(); err != nil {
 			return err
 		}
 		mem.Set("status", "active")

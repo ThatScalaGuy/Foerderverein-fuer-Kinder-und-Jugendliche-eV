@@ -56,6 +56,18 @@ func (f *fixture) admit(t *testing.T, k, last, email, joined string) string {
 	return a["mitglied"].(string)
 }
 
+// admitted admits the received application with the given last name.
+func (f *fixture) admitted(t *testing.T, last string) string {
+	var id string
+	for _, a := range f.env.Do("GET", "/api/v1/intern/antraege?status=eingegangen", nil, &f.board).Expect(t, 200).List(t) {
+		if a["nachname"] == last {
+			id = a["id"].(string)
+		}
+	}
+	f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/aufnehmen", map[string]string{"eintritt_am": "2027-01-01"}, &f.board).Expect(t, 200)
+	return f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.board).Expect(t, 200).JSON(t)["mitglied"].(string)
+}
+
 func TestApplicationToMember(t *testing.T) {
 	f := setup(t)
 	f.env.Do("POST", "/api/v1/antraege", application(key(1), "Muster", "erika@example.org"), nil).Expect(t, 202)
@@ -308,5 +320,39 @@ func TestImport(t *testing.T) {
 	rep, _ = m.Import(f.env.App, strings.NewReader(good), false)
 	if len(rep.Errors) != 2 {
 		t.Fatal("second import not refused", rep)
+	}
+}
+
+// Mandate evidence: only published text versions are stored; a resend may not change the IBAN.
+func TestTextVersionsAndResend(t *testing.T) {
+	f := setup(t)
+	f.env.Do("POST", "/api/v1/intern/texte", map[string]string{"schluessel": membership.TextMandate, "inhalt": "Mandat v1"}, &f.board).Expect(t, 201)
+	a := application(key(1), "Muster", "erika@example.org")
+	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 422)
+	a["mandat_fassung"] = 1
+	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 202)
+	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 202)
+	a["iban"] = "GB82WEST12345698765432"
+	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 409)
+	mid := f.admitted(t, "Muster")
+	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", map[string]any{"kontoinhaber": "Neu", "iban": iban, "mandat_fassung": 0}, &f.mandate).Expect(t, 422)
+}
+
+// A deleted mandate must not free its reference for the next one.
+func TestMandateReferenceNeverReused(t *testing.T) {
+	f := setup(t)
+	mid := f.admit(t, key(1), "Muster", "erika@example.org", "2027-01-01")
+	body := map[string]any{"kontoinhaber": "Neu", "iban": "GB82WEST12345698765432"}
+	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.mandate).Expect(t, 200)
+	old, err := f.env.App.FindFirstRecordByData("mandates", "reference", "FV-000001-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.env.App.Delete(old); err != nil {
+		t.Fatal(err)
+	}
+	r := f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.mandate).Expect(t, 200).JSON(t)
+	if r["mandatsreferenz"] != "FV-000001-3" {
+		t.Fatal(r)
 	}
 }

@@ -169,3 +169,8 @@ export async function startIntern(service: string, nav: NavItem[], routes: Route
   onRoute(draw)
   draw()
 }
+
+/** trapField is the hidden "webseite" field. People never see it; bots that fill every input do, and the server rejects them. */
+export function trapField(host: { trap: string }) {
+  return html`<label class="trap" aria-hidden="true">Webseite <input name="webseite" tabindex="-1" autocomplete="off" .value=${host.trap} @input=${(e: Event) => (host.trap = (e.target as HTMLInputElement).value)} /></label>`
+}

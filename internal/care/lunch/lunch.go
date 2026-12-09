@@ -154,6 +154,7 @@ func (l *Lunch) Register(app core.App, yearKey string, in Input, team *access.Pe
 	in.Normalize()
 	f := web.Fields{}
 	in.Details.Validate(f)
+	in.Details.CheckPrivacy(app, f, team != nil)
 	f.If(!clock.Valid(in.Start), "beginn", "ungueltig")
 	if err := f.Err(); err != nil {
 		return Result{}, err

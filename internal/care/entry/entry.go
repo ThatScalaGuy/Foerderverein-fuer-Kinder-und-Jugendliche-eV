@@ -9,6 +9,7 @@ import (
 
 	"github.com/thatscalaguy/foerderverein/internal/platform/guard"
 	"github.com/thatscalaguy/foerderverein/internal/platform/schema"
+	"github.com/thatscalaguy/foerderverein/internal/platform/texts"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -49,6 +50,11 @@ func (d *Details) Normalize() {
 		trim(&d.Contacts[i].Phone)
 		trim(&d.Contacts[i].Email)
 	}
+}
+
+// CheckPrivacy rejects a privacy text version that was never published. Staff entries come from paper and skip it.
+func (d *Details) CheckPrivacy(app core.App, f web.Fields, staff bool) {
+	f.If(!staff && !texts.Exists(app, "privacy", d.PrivacyVersion), "datenschutz_fassung", "ungueltig")
 }
 
 // Validate adds field errors for the shared fields.

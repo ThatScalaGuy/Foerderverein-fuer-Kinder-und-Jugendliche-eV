@@ -91,3 +91,12 @@ The Playwright tests run the Vite dev server on a phone viewport and answer `/ap
 
 ## D20 · English code, German contract
 Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.
+
+## D21 · Holiday day page uses the day id
+`/intern/ferien/{zeitraum}/tag/{id}` takes the day record id, not the date. The API filters by id (`?tag=`), and an id stays valid when a day is moved. The doc names `{datum}`; the page shows the date in the heading.
+
+## D22 · Text versions are checked on the server
+Public forms must send a published version of the privacy and mandate text; version 0 is only valid while no text exists. Staff entries in S3 come from paper and skip the privacy check. Board mandate entries in S2 must send the current mandate version.
+
+## D23 · Deletion periods start at the documented trigger
+Cancellations age from the effective end (confirmed) or the decision (refused, withdrawn). Care data ages from the end of the school year or the last holiday day, whether or not the period was archived. Archiving is only possible after the last day.

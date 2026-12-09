@@ -154,6 +154,13 @@ class MvApplication extends Page {
   }
 }
 
+interface LogEntry {
+  zeit: string
+  person: string
+  aktion: string
+  felder: string[] | null
+}
+
 class MvMembers extends Page {
   rows: MemberRow[] = []
   total = 0
@@ -185,7 +192,7 @@ class MvMembers extends Page {
         { key: 'email', label: 'E-Mail' },
         { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am) },
         { key: 'status', label: 'Status', value: (m: MemberRow) => `${label(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}` },
-      ] as Column<MemberRow>[]} .rows=${this.rows}></fv-tabelle>
+      ] as Column<MemberRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.q.sortierung = e.detail; this.requestUpdate() }}></fv-tabelle>
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
         <a class="button" download href=${`/api/v1/intern/export/mitglieder.xlsx${query(this.q)}`}>Export (.xlsx)</a>
@@ -227,8 +234,12 @@ class MvRecord extends Page {
   d: MemberFile | null = null
   edit: (Person & { eintritt_am: string; notiz: string }) | null = null
   family: Relative[] | null = null
+  history: LogEntry[] = []
   async load() {
-    this.d = await api.get<MemberFile>(`/intern/mitglieder/${this.mid}`)
+    ;[this.d, this.history] = await Promise.all([
+      api.get<MemberFile>(`/intern/mitglieder/${this.mid}`),
+      api.get<LogEntry[]>(`/intern/betrieb/protokoll${query({ objekt_art: 'members', objekt_id: this.mid })}`),
+    ])
   }
   hasData() {
     return !!this.d
@@ -270,7 +281,11 @@ class MvRecord extends Page {
       </details>
       ${d.kuendigungen?.length
         ? html`<h2>Kündigungen</h2><ul>${d.kuendigungen.map((c) => html`<li><a href=${`/intern/kuendigungen/${c.id}`}>${instant(c.eingang)}</a>: ${label(c.status)}${c.wirksam_zum ? ` zum ${day(c.wirksam_zum)}` : ''}</li>`)}</ul>`
-        : nothing}`
+        : nothing}
+      <h2>Verlauf</h2>
+      ${this.history.length
+        ? html`<ul>${this.history.map((h) => html`<li>${instant(h.zeit)}: ${h.aktion.replaceAll('_', ' ')}${h.felder?.length ? ` (${h.felder.join(', ')})` : ''}, ${h.person || 'System'}</li>`)}</ul>`
+        : html`<p>Noch keine Einträge.</p>`}`
   }
 }
 
@@ -479,8 +494,9 @@ interface FormerRow {
 class MvFormerMembers extends Page {
   rows: FormerRow[] = []
   search = ''
+  order = '-austritt_am'
   async load() {
-    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/intern/ehemalige${query({ suche: this.search, sortierung: '-austritt_am' })}`)).eintraege
+    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/intern/ehemalige${query({ suche: this.search, sortierung: this.order })}`)).eintraege
   }
   hasData() {
     return true
@@ -496,8 +512,12 @@ class MvFormerMembers extends Page {
         { key: 'nachname', label: 'Name', value: (r: FormerRow) => `${r.nachname}, ${r.vorname}` },
         { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am) },
         { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am) },
-      ] as Column<FormerRow>[]} .rows=${this.rows}></fv-tabelle>
-      <p class="buttons no-print"><a class="button" download href=${`/api/v1/intern/export/ehemalige.xlsx${query({ suche: this.search })}`}>Export (.xlsx)</a></p>`
+      ] as Column<FormerRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.order = e.detail; this.requestUpdate() }}></fv-tabelle>
+      ${stamp()}
+      <p class="buttons no-print">
+        <button type="button" @click=${() => window.print()}>Drucken</button>
+        <a class="button" download href=${`/api/v1/intern/export/ehemalige.xlsx${query({ suche: this.search, sortierung: this.order })}`}>Export (.xlsx)</a>
+      </p>`
   }
 }
 

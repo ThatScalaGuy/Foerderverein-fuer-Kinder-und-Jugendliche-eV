@@ -37,7 +37,8 @@ var allowed = map[string][]string{
 }
 
 // SetStatus changes the status. Opening requires a retention period for dataType.
-func SetStatus(app core.App, r *core.Record, to, dataType string) error {
+// Archiving makes the period read only, so it waits until lastDay is over.
+func SetStatus(app core.App, r *core.Record, to, dataType, lastDay, today string) error {
 	from := r.GetString("status")
 	ok := false
 	for _, s := range allowed[from] {
@@ -45,6 +46,9 @@ func SetStatus(app core.App, r *core.Record, to, dataType string) error {
 	}
 	if !ok {
 		return web.Conflict("Dieser Statuswechsel ist nicht möglich.")
+	}
+	if to == "archived" && (lastDay == "" || today <= lastDay) {
+		return web.Conflict("Archivieren ist erst nach dem letzten Tag möglich.")
 	}
 	if to == "open" {
 		if _, exists, _ := retention.Period(app, dataType); !exists {

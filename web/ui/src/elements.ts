@@ -223,6 +223,8 @@ export class FvTable<T extends object = Record<string, unknown>> extends LightEl
       this.sortKey = key
       this.desc = false
     }
+    // Pages with an export pass the order on, so the file matches the screen.
+    this.dispatchEvent(new CustomEvent('sort', { detail: (this.desc ? '-' : '') + key }))
   }
 }
 

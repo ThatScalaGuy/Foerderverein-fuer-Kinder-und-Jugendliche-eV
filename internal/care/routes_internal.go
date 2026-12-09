@@ -202,8 +202,12 @@ func setStatus(s *app.Service, e *core.RequestEvent, p *access.Person, r *core.R
 	if to == "" {
 		return web.Invalid(map[string]string{"status": "ungueltig"})
 	}
+	lastDay := r.GetString("ends_on")
+	if r.Collection().Name == "holiday_periods" {
+		_ = s.App.DB().NewQuery("SELECT COALESCE(MAX(date), '') FROM holiday_days WHERE period = {:p}").Bind(dbx.Params{"p": r.Id}).Row(&lastDay)
+	}
 	err := s.App.RunInTransaction(func(tx core.App) error {
-		if err := period.SetStatus(tx, r, to, dataType); err != nil {
+		if err := period.SetStatus(tx, r, to, dataType, lastDay, clock.Today(s.Clock)); err != nil {
 			return err
 		}
 		return audit.Log(tx, p, "status_"+to, r.Collection().Name, r.Id, "status")

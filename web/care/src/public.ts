@@ -1,7 +1,7 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey, ApiError } from '../../ui/src/api'
-import { Page, startPublic, asError, stepOf } from '../../ui/src/page'
+import { Page, startPublic, asError, stepOf, trapField } from '../../ui/src/page'
 import { day, instant, weekdayDay } from '../../ui/src/format'
 import { emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
 import { planSummary, type Plan, type Day } from './plan'
@@ -77,6 +77,7 @@ abstract class Form extends Page {
   declare slug: string
   step = 0
   key = requestKey()
+  trap = ''
   entry: Entry = emptyEntry()
   consent = false
   errors: Record<string, string> = {}
@@ -93,10 +94,18 @@ abstract class Form extends Page {
     else this.requestUpdate()
   }
   nav(nextLabel = 'Weiter') {
-    return html`<p class="buttons">
+    return html`${trapField(this)}<p class="buttons">
       ${this.step > 0 ? html`<button type="button" @click=${() => this.go(this.step - 1)}>Zurück</button>` : nothing}
       <button type="submit" class="primary" ?disabled=${this.sending}>${nextLabel}</button>
     </p>`
+  }
+  /** sibling starts the next child: contacts and choices stay until the page is closed. */
+  sibling(childStep: number) {
+    this.entry = { ...this.entry, kind: { vorname: '', nachname: '', klasse: this.entry.kind.klasse }, bemerkung: '' }
+    this.key = requestKey()
+    this.consent = false
+    this.actionError = null
+    this.go(childStep)
   }
   privacy(text?: Text) {
     return html`${text?.inhalt ? html`<details><summary>Datenschutzhinweise lesen</summary><pre class="text">${text.inhalt}</pre></details>` : nothing}
@@ -124,7 +133,7 @@ class BtLunchForm extends Form {
     this.requestUpdate()
     try {
       await api.post(`/mittag/${encodeURIComponent(this.slug)}/anmeldungen`, {
-        vorgang: this.key, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
+        vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
       })
       this.go(4)
     } catch (e) {
@@ -151,6 +160,7 @@ class BtLunchForm extends Form {
     switch (this.step) {
       case 0:
         body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kind')))} novalidate>
+          ${y.hinweis ? html`<p class="hint">${y.hinweis}</p>` : nothing}
           ${y.hinweis_text?.inhalt ? html`<pre class="text">${y.hinweis_text.inhalt}</pre>` : nothing}
           <bt-kontakte section="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
         break
@@ -185,7 +195,7 @@ class BtLunchForm extends Form {
       default:
         body = html`<div class="result"><h2>Anmeldung eingegangen</h2>
           <p>Die Anmeldung für ${this.entry.kind.vorname} ist eingegangen. Sie erhalten eine Bestätigung per E-Mail. Die Betreuungsleitung prüft die Anmeldung und meldet sich.</p></div>
-          <p><a href="/">Zur Übersicht</a></p>`
+          <p class="buttons"><button type="button" class="primary" @click=${() => this.sibling(0)}>Weiteres Kind anmelden</button> <a href="/">Zur Übersicht</a></p>`
     }
     return html`<h1>${y.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
@@ -226,7 +236,7 @@ class BtHolidayForm extends Form {
     this.requestUpdate()
     try {
       this.result = await api.post<BookingResult>(`/ferien/${encodeURIComponent(this.slug)}/buchungen`, {
-        vorgang: this.key, ...entryBody(this.entry),
+        vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry),
         tage: [...this.choice].map(([tag, ende]) => ({ tag, ende })),
         warteliste: this.waitlist || undefined,
         datenschutz_fassung: this.period!.datenschutz?.fassung ?? 0,
@@ -272,6 +282,7 @@ class BtHolidayForm extends Form {
     switch (this.step) {
       case 0:
         body = html`<form @submit=${submit(() => this.next(this.choice.size === 0 ? { tage: 'pflicht' } : {}))} novalidate>
+          ${p.hinweis ? html`<p class="hint">${p.hinweis}</p>` : nothing}
           ${p.hinweis_text?.inhalt ? html`<pre class="text">${p.hinweis_text.inhalt}</pre>` : nothing}
           ${this.full.length ? html`<fv-meldung kind="fehler"><strong>Nicht gebucht.</strong> Inzwischen ausgebucht: ${this.full.map(weekdayDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie erneut.</fv-meldung>` : nothing}
           <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${this.errors}></bt-tageswahl>
@@ -310,7 +321,7 @@ class BtHolidayForm extends Form {
             ${this.result!.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result!.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
             <p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>
           </div></bt-ergebnis>
-          <p><a href="/">Zur Übersicht</a></p>`
+          <p class="buttons"><button type="button" class="primary" @click=${() => { this.result = null; this.sibling(1); void this.reload() }}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
     }
     return html`<h1>${p.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>

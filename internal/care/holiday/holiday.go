@@ -216,6 +216,11 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 	if err := in.Validate(); err != nil {
 		return Result{}, h.reject(err)
 	}
+	f := web.Fields{}
+	in.Details.CheckPrivacy(app, f, team != nil)
+	if err := f.Err(); err != nil {
+		return Result{}, h.reject(err)
+	}
 	hash := guard.Hash(in)
 	now := h.Clock()
 	var res Result

@@ -1,7 +1,7 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey } from '../../ui/src/api'
-import { Page, startPublic, asError, stepOf } from '../../ui/src/page'
+import { Page, startPublic, asError, stepOf, trapField } from '../../ui/src/page'
 import { day, today } from '../../ui/src/format'
 import { emptyPerson, personMissing, relativesMissing, bankMissing, roleLabel, masked, val, type Person, type Relative, type Bank } from './forms'
 
@@ -19,6 +19,7 @@ const submit = (fn: () => void) => (e: Event) => {
 abstract class Form extends Page {
   step = 0
   key = requestKey()
+  trap = ''
   consent = false
   errors: Record<string, string> = {}
   sending = false
@@ -33,7 +34,7 @@ abstract class Form extends Page {
     else this.requestUpdate()
   }
   nav(nextLabel = 'Weiter') {
-    return html`<p class="buttons">
+    return html`${trapField(this)}<p class="buttons">
       ${this.step > 0 ? html`<button type="button" @click=${() => this.go(this.step - 1)}>Zurück</button>` : nothing}
       <button type="submit" class="primary" ?disabled=${this.sending}>${nextLabel}</button></p>`
   }
@@ -111,7 +112,7 @@ class MvJoin extends Form {
           if (!this.consent) return this.next({ datenschutz: 'pflicht' })
           void this.send(
             () => api.post('/antraege', {
-              vorgang: this.key, ...this.person, angehoerige: this.family, ...this.bank, iban: this.bank.iban.replace(/\s+/g, ''),
+              vorgang: this.key, webseite: this.trap || undefined, ...this.person, angehoerige: this.family, ...this.bank, iban: this.bank.iban.replace(/\s+/g, ''),
               mandat_fassung: t.mandat?.fassung ?? 0, datenschutz_fassung: t.datenschutz?.fassung ?? 0, eintritt_wunsch: this.start,
             }),
             [['angehoerige', 1], ['kontoinhaber', 2], ['iban', 2], ['mandat', 2], ['', 0]],
@@ -170,7 +171,7 @@ class MvCancellation extends Form {
     } else if (this.step === 1) {
       body = html`<form @submit=${submit(() => {
         if (!this.consent) return this.next({ datenschutz: 'pflicht' })
-        void this.send(() => api.post('/kuendigungen', { vorgang: this.key, ...this.f }), [['', 0]], 2)
+        void this.send(() => api.post('/kuendigungen', { vorgang: this.key, webseite: this.trap || undefined, ...this.f }), [['', 0]], 2)
       })} novalidate>
         <h2>Bitte prüfen</h2>
         <dl class="details"><dt>Name</dt><dd>${this.f.vorname} ${this.f.nachname}</dd><dt>Anschrift</dt><dd>${this.f.anschrift}</dd><dt>E-Mail</dt><dd>${this.f.email}</dd>

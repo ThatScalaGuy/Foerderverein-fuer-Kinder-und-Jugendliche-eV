@@ -54,6 +54,11 @@ func (m *Membership) CreateManual(app core.App, in ManualInput, who *access.Pers
 			return err
 		}
 		if in.Bank != nil {
+			f := web.Fields{}
+			checkVersions(tx, f, in.MandateVersion, -1)
+			if err := f.Err(); err != nil {
+				return err
+			}
 			cipher, last4, err := m.encryptIBAN(in.Bank.IBAN)
 			if err != nil {
 				return err
@@ -183,6 +188,7 @@ func (m *Membership) ReplaceMandate(app core.App, memberID string, b Bank, versi
 	b.Consent = true
 	f := web.Fields{}
 	b.validate(f)
+	checkVersions(app, f, version, -1)
 	if err := f.Err(); err != nil {
 		return "", err
 	}
@@ -256,7 +262,7 @@ type ListQuery struct {
 	Size   int
 }
 
-var sortColumns = map[string]string{"nachname": "last_name,first_name", "mitgliedsnummer": "member_number", "eintritt_am": "joined_on", "austritt_am": "exit_on"}
+var sortColumns = map[string]string{"nachname": "last_name,first_name", "ort": "city,street", "email": "email", "status": "status", "mitgliedsnummer": "member_number", "eintritt_am": "joined_on", "austritt_am": "exit_on"}
 
 func (q ListQuery) build(collection string, statusAllowed bool) (string, string, dbx.Params, error) {
 	filter := "id != ''"
