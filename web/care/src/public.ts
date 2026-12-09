@@ -321,7 +321,7 @@ class BtHolidayForm extends Form {
             ${this.result!.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result!.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
             <p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>
           </div></bt-ergebnis>
-          <p class="buttons"><button type="button" class="primary" @click=${() => { this.result = null; this.sibling(1); void this.reload() }}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
+          <p class="buttons"><button type="button" class="primary" @click=${() => { this.result = null; this.full = []; this.sibling(1); void this.reload() }}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
     }
     return html`<h1>${p.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>

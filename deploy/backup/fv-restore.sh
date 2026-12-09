@@ -39,8 +39,9 @@ echo "restoring $(basename "$zip")"
 mkdir -p "$target"
 unzip -q "$zip" -d "$target"
 
-"$bin" reapply-deletions --dir "$target"
+# The deletion run first: it purges old trash, which can free folders that were deleted by hand.
 "$bin" run-retention --dir "$target"
+"$bin" reapply-deletions --dir "$target"
 "$bin" end-sessions --dir "$target"
 if id "fv-$svc" >/dev/null 2>&1; then chown -R "fv-$svc:fv-$svc" "$target"; fi
 echo "done. Start a test instance on $target, check occupancy and samples, then switch over."

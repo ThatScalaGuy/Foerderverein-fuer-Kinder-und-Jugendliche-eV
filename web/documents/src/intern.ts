@@ -278,7 +278,7 @@ class DkDocument extends Page {
   }
   private async trash() {
     const folder = this.d!.ordner
-    if (await this.act(() => api.del(`/intern/dokumente/${this.did}`), '', false)) navigate(`/intern/ordner/${folder}`)
+    if (await this.act(() => api.del(`/intern/dokumente/${this.did}`), '', false)) navigate(folder ? `/intern/ordner/${folder}` : '/intern/')
   }
 }
 

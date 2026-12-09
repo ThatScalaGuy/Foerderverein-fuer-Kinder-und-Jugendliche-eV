@@ -183,24 +183,37 @@ func RecordManual(app core.App, objectType, objectID string) error {
 }
 
 // ReapplyManual deletes again everything listed in "deleted" (after a restore).
-// objectType is the collection name.
-func ReapplyManual(app core.App) (int, error) {
+// objectType is the collection name. A record that still has dependents (a folder whose
+// document came back with the backup) is kept and returned in kept, so the restore goes on.
+func ReapplyManual(app core.App) (n int, kept []string, err error) {
 	recs, err := app.FindAllRecords("deleted")
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	n := 0
-	for _, d := range recs {
-		rec, err := app.FindRecordById(d.GetString("object_type"), d.GetString("object_id"))
-		if err != nil {
-			continue
+	// Several passes: an earlier deletion can free a later one.
+	pending := recs
+	for len(pending) > 0 {
+		var next []*core.Record
+		for _, d := range pending {
+			rec, err := app.FindRecordById(d.GetString("object_type"), d.GetString("object_id"))
+			if err != nil {
+				continue
+			}
+			if err := app.Delete(rec); err != nil {
+				next = append(next, d)
+				continue
+			}
+			n++
 		}
-		if err := app.Delete(rec); err != nil {
-			return n, err
+		if len(next) == len(pending) {
+			for _, d := range next {
+				kept = append(kept, d.GetString("object_type")+"/"+d.GetString("object_id"))
+			}
+			break
 		}
-		n++
+		pending = next
 	}
-	return n, nil
+	return n, kept, nil
 }
 
 // CreatedBefore is a candidate query for "trigger = creation of the entry".

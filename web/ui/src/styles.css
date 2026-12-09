@@ -87,7 +87,7 @@ tr.group td { border-top: 2px solid var(--fv-line); }
 .search { align-items: flex-end; }
 
 @media print {
-  .no-print, button, .knoepfe, .tabellenfilter { display: none !important; }
+  .no-print, button, .buttons, .table-filter { display: none !important; }
   a { color: inherit; text-decoration: none; }
   body { font-size: 11pt; }
   .as-of { color: #000; }

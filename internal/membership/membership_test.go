@@ -335,6 +335,9 @@ func TestTextVersionsAndResend(t *testing.T) {
 	a["iban"] = "GB82WEST12345698765432"
 	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 409)
 	mid := f.admitted(t, "Muster")
+	// After the decision the IBAN is gone; a late resend still gets the old answer.
+	a["iban"] = "DE89 3704 0044 0532 0130 00"
+	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 202)
 	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", map[string]any{"kontoinhaber": "Neu", "iban": iban, "mandat_fassung": 0}, &f.mandate).Expect(t, 422)
 }
 

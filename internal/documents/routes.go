@@ -537,7 +537,15 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		if err != nil {
 			return err
 		}
-		hits := visibleDocs(r, rows)
+		// A document shared on its own must not match by its hidden folder path.
+		ql := strings.ToLower(q)
+		own := rows[:0]
+		for _, d := range rows {
+			if r.admin || r.Folder(d.Folder) >= Read || strings.Contains(strings.ToLower(d.Title+" "+d.Tags+" "+d.Filename), ql) {
+				own = append(own, d)
+			}
+		}
+		hits := visibleDocs(r, own)
 		if len(hits) > 500 {
 			hits = hits[:500]
 		}
@@ -556,7 +564,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		for _, d := range rows {
 			lvl := max(r.docs[d.ID], r.Folder(d.Folder))
 			if r.admin || lvl == Write {
-				out = append(out, d.json(Write))
+				out = append(out, d.jsonFor(r, Write))
 			}
 		}
 		return e.JSON(200, out)

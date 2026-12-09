@@ -180,10 +180,12 @@ func (m *Membership) Submit(app core.App, in ApplicationInput) error {
 	}
 	return app.RunInTransaction(func(tx core.App) error {
 		if prev, err := tx.FindFirstRecordByData("applications", "request_key", in.RequestKey); err == nil {
-			// The IBAN is not in the hash, so compare it in plain text.
-			old, err := m.Keys.Decrypt(prev.GetString("iban_cipher"))
-			if err != nil {
-				return err
+			// The IBAN is not in the hash, so compare it in plain text. A decided application has no IBAN left.
+			old := in.IBAN
+			if c := prev.GetString("iban_cipher"); c != "" {
+				if old, err = m.Keys.Decrypt(c); err != nil {
+					return err
+				}
 			}
 			if prev.GetString("content_hash") != hash || old != in.IBAN {
 				return web.Conflict("Dieser Vorgang wurde bereits mit anderen Angaben gesendet. Bitte laden Sie das Formular neu.")

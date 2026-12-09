@@ -4,7 +4,7 @@
 set -eu
 target=${1:?usage: fv-pocketid-restore.sh TARGET [SNAPSHOT]}
 snap=${2:-latest}
-src=/var/lib/pocket-id/data
+src=/var/backups/pocket-id/data
 command -v restic >/dev/null || { echo "restic is missing" >&2; exit 1; }
 
 while IFS= read -r line || [ -n "$line" ]; do

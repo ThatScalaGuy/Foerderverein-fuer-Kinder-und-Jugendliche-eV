@@ -15,7 +15,7 @@ make build                                   # auf dem Build-Rechner oder aus de
 apt install restic unzip
 install -d -m 0755 /opt/fv/bin /etc/fv
 install -m 0755 bin/fv-betreuung /opt/fv/bin/
-install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh deploy/backup/fv-pocketid-restore.sh /opt/fv/bin/
+install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh deploy/backup/fv-pocketid-backup.sh deploy/backup/fv-pocketid-restore.sh /opt/fv/bin/
 useradd --system --no-create-home --shell /usr/sbin/nologin fv-betreuung
 install -m 0640 -g fv-betreuung deploy/env/betreuung.env.example /etc/fv/betreuung.env   # ausfüllen
 cp deploy/systemd/fv@.service deploy/systemd/fv-backup@.* /etc/systemd/system/
@@ -40,7 +40,7 @@ Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092
 
 - Jeder Dienst schreibt um 02:00 ein ZIP nach `/var/lib/fv-<dienst>/backups` (14 Stück).
 - `fv-backup@<dienst>.timer` kopiert diese Dateien um 03:00 mit restic auf getrennten Speicher. Jeder Dienst hat ein eigenes Repository und ein eigenes Passwort (`deploy/env/restic.env.example`).
-- Pocket ID: `fv-pocketid-backup.timer` sichert um 03:30 das ganze Datenverzeichnis (Datenbank, Signaturschlüssel in `keys/`, Uploads). Der Dienst `pocket-id` steht dafür kurz still, damit die Datenbank konsistent ist; neue Anmeldungen sind etwa eine Minute nicht möglich. Liegt das Verzeichnis nicht unter `/var/lib/pocket-id/data`, den Pfad in der Unit und im Restore-Skript anpassen.
+- Pocket ID: `fv-pocketid-backup.timer` sichert um 03:30 das ganze Datenverzeichnis (Datenbank, Signaturschlüssel in `keys/`, Uploads). Der Dienst `pocket-id` steht nur für die lokale Kopie nach `/var/backups/pocket-id` still, damit die Datenbank konsistent ist; der Upload läuft danach. Liegt das Verzeichnis nicht unter `/var/lib/pocket-id/data`, `POCKETID_DATA` in `/etc/fv/pocketid.restic.env` setzen.
   ```sh
   install -m 0600 deploy/env/pocketid.restic.env.example /etc/fv/pocketid.restic.env   # ausfüllen
   cp deploy/systemd/fv-pocketid-backup.* /etc/systemd/system/
@@ -55,7 +55,7 @@ fv-restore.sh betreuung /srv/test/fv-betreuung          # neuester Stand
 fv-restore.sh betreuung /srv/test/fv-betreuung 1a2b3c4d # bestimmter Snapshot
 ```
 
-Das Skript spielt die Sicherung in ein leeres Verzeichnis ein, wendet manuelle Löschungen (auch entzogene Freigaben) erneut an, lässt den Löschlauf laufen und beendet alle Sitzungen. Danach eine Testinstanz auf dem Verzeichnis starten, Belegung, Rechte und Stichproben prüfen, erst dann umschalten.
+Das Skript spielt die Sicherung in ein leeres Verzeichnis ein, lässt den Löschlauf laufen, wendet manuelle Löschungen (auch entzogene Freigaben) erneut an und beendet alle Sitzungen. Einträge, die noch gebraucht werden (etwa ein gelöschter Ordner, dessen Dokument mit der Sicherung zurückkam), meldet es als „kept“; diese von Hand prüfen. Danach eine Testinstanz auf dem Verzeichnis starten, Belegung, Rechte und Stichproben prüfen, erst dann umschalten.
 
 Pocket ID:
 

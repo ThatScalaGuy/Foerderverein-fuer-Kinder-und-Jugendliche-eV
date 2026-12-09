@@ -222,8 +222,11 @@ func Main(def Definition) {
 			if err := pb.RunAllMigrations(); err != nil {
 				return err
 			}
-			n, err := retentionReapply(pb)
+			n, kept, err := retention.ReapplyManual(pb)
 			fmt.Printf("%d records deleted again\n", n)
+			for _, k := range kept {
+				fmt.Printf("kept, still in use: %s\n", k)
+			}
 			return err
 		},
 	})
@@ -257,8 +260,4 @@ func Main(def Definition) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-}
-
-func retentionReapply(a core.App) (int, error) {
-	return retention.ReapplyManual(a)
 }

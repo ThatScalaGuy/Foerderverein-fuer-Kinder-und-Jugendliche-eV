@@ -151,6 +151,8 @@ export interface Column<T> {
   key: string
   label: string
   value?: (row: T) => string | number
+  /** sortValue orders the column when the shown value does not sort right (dates as dd.mm.yyyy). */
+  sortValue?: (row: T) => string | number
   render?: (row: T) => TemplateResult | string
   sort?: boolean
 }
@@ -187,8 +189,8 @@ export class FvTable<T extends object = Record<string, unknown>> extends LightEl
     const col = this.columns.find((c) => c.key === this.sortKey)
     if (col) {
       rows = [...rows].sort((a, b) => {
-        const x = this.val(a, col)
-        const y = this.val(b, col)
+        const x = col.sortValue ? col.sortValue(a) : this.val(a, col)
+        const y = col.sortValue ? col.sortValue(b) : this.val(b, col)
         const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de')
         return this.desc ? -r : r
       })

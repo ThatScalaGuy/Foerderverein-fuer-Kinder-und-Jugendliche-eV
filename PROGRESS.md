@@ -17,7 +17,7 @@ Status of the implementation of the plan in `docs/`. Updated while working.
 - [x] retention: data types, periods, approval, preview, job, manual deletions and re-apply after restore
 - [x] texts: versioned texts
 - [x] app: config from environment, service wiring, jobs, operations routes (ops page, retention, sessions, outbox errors, protocol, mailings, texts)
-- [x] commands: `reapply-deletions` and `end-sessions` for restores
+- [x] commands: `reapply-deletions`, `run-retention` and `end-sessions` for restores
 - [x] testutil: real PocketBase in temp dir, fixed clock, captured mails
 - [x] tests for roles, CSRF, session end, idle timeout, mailing, outbox retry, confirmation limit, texts, retention
 
@@ -53,10 +53,22 @@ Status of the implementation of the plan in `docs/`. Updated while working.
 
 - [x] Makefile (`make check`, `make build`, `make e2e`, `make dev`)
 - [x] GitHub Actions CI: checks, Go tests, build, Playwright
-- [x] Caddyfile, systemd units with hardening, env examples, restic backup and restore scripts, Pocket ID notes (`deploy/README.md`)
+- [x] Caddyfile, systemd units with hardening, env examples, restic backup and restore scripts (`deploy/README.md`)
+- [x] Pocket ID backup timer and restore script
+
+## Requirements audit (2026-12-09)
+
+Every story in `docs/user-stories.md` and every route in `docs/implementierung/` was checked against the code, per service. Gaps found and closed:
+
+- [x] S2: server checks the mandate and privacy text version; replay with another IBAN is a conflict; mandate reference from a counter; cancellation deletion starts at the effective end; export follows the sort on screen; member file shows its history; print stamp on former members
+- [x] S3: server checks the privacy version; per-period notice shown to parents; "Weiteres Kind" keeps contacts; waitlist in order of arrival; archive only after the last day; deletion run also for periods nobody archived
+- [x] S2, S3: hidden honeypot field in all public forms
+- [x] S5: admin page with all shares; empty folders in the ZIP export; rights filter before list limits; folder hidden for document-only shares
+- [x] Ops: manual deletions and revoked shares recorded for restore; restore runs the deletion run; Pocket ID backup and restore; one sender per service in the env examples; recipient count before sending
+- [x] Code language: identifiers, comments, CSS classes and slots in English (D20)
 
 ## Not built (Ausbau in the plan)
 
-- S4 Abfragen (KOM-03), reminders and confirmation by link
+- S4 Abfragen (KOM-03), deadline reminders (C9) and confirmation by link
 - DOK-02 editing together in real time
 - Homepage (WEB-01/02) is a separate track; the services provide the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`

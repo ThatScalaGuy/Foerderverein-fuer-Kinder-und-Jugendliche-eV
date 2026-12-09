@@ -188,10 +188,10 @@ class MvMembers extends Page {
       <fv-tabelle empty="Keine Mitglieder gefunden." .columns=${[
         { key: 'mitgliedsnummer', label: 'Nr.' },
         { key: 'nachname', label: 'Name', render: (m: MemberRow) => html`<a href=${`/intern/mitglieder/${m.id}`}>${m.nachname}, ${m.vorname}</a>`, value: (m: MemberRow) => `${m.nachname} ${m.vorname}` },
-        { key: 'ort', label: 'Anschrift', value: (m: MemberRow) => `${m.strasse}, ${m.plz} ${m.ort}` },
+        { key: 'ort', label: 'Anschrift', value: (m: MemberRow) => `${m.strasse}, ${m.plz} ${m.ort}`, sortValue: (m: MemberRow) => `${m.ort} ${m.strasse}` },
         { key: 'email', label: 'E-Mail' },
-        { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am) },
-        { key: 'status', label: 'Status', value: (m: MemberRow) => `${label(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}` },
+        { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am), sortValue: (m: MemberRow) => m.eintritt_am },
+        { key: 'status', label: 'Status', value: (m: MemberRow) => `${label(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}`, sortValue: (m: MemberRow) => m.status },
       ] as Column<MemberRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.q.sortierung = e.detail; this.requestUpdate() }}></fv-tabelle>
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
@@ -510,8 +510,8 @@ class MvFormerMembers extends Page {
       <fv-tabelle empty="Keine Einträge." .columns=${[
         { key: 'mitgliedsnummer', label: 'Nr.' },
         { key: 'nachname', label: 'Name', value: (r: FormerRow) => `${r.nachname}, ${r.vorname}` },
-        { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am) },
-        { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am) },
+        { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am), sortValue: (r: FormerRow) => r.eintritt_am },
+        { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am), sortValue: (r: FormerRow) => r.austritt_am },
       ] as Column<FormerRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.order = e.detail; this.requestUpdate() }}></fv-tabelle>
       ${stamp()}
       <p class="buttons no-print">
