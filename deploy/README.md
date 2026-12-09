@@ -1,0 +1,58 @@
+# Betrieb
+
+Dateien für die Installation auf Debian oder Ubuntu. Platzhalter: `verein.example`.
+
+| Dienst | Programm | Port | systemd | Einstellungen | Daten |
+|---|---|---|---|---|---|
+| S2 Mitgliedschaft | `fv-mitglied` | 8091 | `fv@mitglied` | `/etc/fv/mitglied.env` | `/var/lib/fv-mitglied` |
+| S3 Betreuung | `fv-betreuung` | 8092 | `fv@betreuung` | `/etc/fv/betreuung.env` | `/var/lib/fv-betreuung` |
+| S5 Dokumente | `fv-dokumente` | 8093 | `fv@dokumente` | `/etc/fv/dokumente.env` | `/var/lib/fv-dokumente` |
+
+## Installation je Dienst
+
+```sh
+make build                                   # auf dem Build-Rechner oder aus der CI
+install -m 0755 bin/fv-betreuung /opt/fv/bin/
+install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh /opt/fv/bin/
+useradd --system --no-create-home --shell /usr/sbin/nologin fv-betreuung
+install -m 0640 -g fv-betreuung deploy/env/betreuung.env.example /etc/fv/betreuung.env   # ausfüllen
+cp deploy/systemd/fv@.service deploy/systemd/fv-backup@.* /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now fv@betreuung fv-backup@betreuung.timer
+```
+
+Caddy: `deploy/Caddyfile` nach `/etc/caddy/Caddyfile`, nicht benötigte Sites entfernen, `systemctl reload caddy`.
+
+Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092:127.0.0.1:8092 server`, dann `http://127.0.0.1:8092/_/`. Den ersten Administrator legt `fv-betreuung superuser upsert MAIL PASSWORT --dir /var/lib/fv-betreuung` an.
+
+## Pocket ID
+
+- Ein OIDC-Client je Dienst, Client-ID wie in der Env-Datei (`fv-mitglied`, `fv-betreuung`, `fv-dokumente`).
+- Callback-URL: `https://<dienst>.verein.example/anmelden/rueckruf`. Logout-URL: `https://<dienst>.verein.example/`.
+- Gruppen sind die Rollen: `mitglied-vorstand`, `mitglied-mandat`, `betreuung-leitung`, `betreuung-team`, `dokumente-verwaltung` und für Dokumentfreigaben `gruppe-…`.
+- Je Client nur die Gruppen erlauben, die der Dienst kennt. Der Dienst liest die Gruppen bei jeder Anmeldung.
+- Ein Entzug wirkt bei der nächsten Anmeldung. Sofort wirkt er über „Sitzungen beenden“ auf der Betriebsseite des Dienstes.
+- Pocket ID braucht zwei Verwalter. Bei jedem Vorstandswechsel die Verwalter, die Serverzugänge, den Feldschlüssel und die Sicherungspasswörter prüfen.
+
+## Sicherung
+
+- Jeder Dienst schreibt um 02:00 ein ZIP nach `/var/lib/fv-<dienst>/backups` (14 Stück).
+- `fv-backup@<dienst>.timer` kopiert diese Dateien um 03:00 mit restic auf getrennten Speicher. Jeder Dienst hat ein eigenes Repository und ein eigenes Passwort (`deploy/env/restic.env.example`).
+- Pocket ID: eigener Timer mit `fv-backup.sh <Datenverzeichnis von Pocket ID>`.
+- Der Feldschlüssel `FV_FIELD_KEY` steht nur in `/etc/fv/mitglied.env`, nicht in der Sicherung. Ohne ihn sind die IBAN nicht lesbar.
+
+## Wiederherstellung
+
+```sh
+fv-restore.sh betreuung /srv/test/fv-betreuung          # neuester Stand
+fv-restore.sh betreuung /srv/test/fv-betreuung 1a2b3c4d # bestimmter Snapshot
+```
+
+Das Skript spielt die Sicherung in ein leeres Verzeichnis ein, wendet manuelle Löschungen erneut an und beendet alle Sitzungen. Danach eine Testinstanz auf dem Verzeichnis starten, Belegung und Stichproben prüfen, erst dann umschalten.
+
+## Auslieferung
+
+1. Version markieren, CI baut und testet.
+2. Sicherung ziehen: im Dashboard (SSH-Tunnel) unter „Backups“ ein Backup anlegen, dann `systemctl start fv-backup@<dienst>`.
+3. Programm tauschen, `systemctl restart fv@<dienst>`. Migrationen laufen beim Start.
+4. Erreichbarkeit prüfen. Zurück geht es mit dem vorigen Programm und, falls eine Migration lief, mit der Sicherung.

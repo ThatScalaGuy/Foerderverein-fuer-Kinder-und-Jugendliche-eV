@@ -122,7 +122,7 @@ func (b *Bank) validate(f web.Fields) {
 type ApplicationInput struct {
 	RequestKey string `json:"vorgang"`
 	Person
-	Relatives      []Relative `json:"angehoerige"`
+	Relatives []Relative `json:"angehoerige"`
 	Bank
 	MandateVersion int    `json:"mandat_fassung"`
 	PrivacyVersion int    `json:"datenschutz_fassung"`

@@ -1,0 +1,48 @@
+# Caddy in front of the services. Replace verein.example with the real domain.
+# Server A: login and membership. Server B: care and documents. Delete the sites a server does not run.
+
+{
+	email technik@verein.example
+}
+
+(fv) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy "same-origin"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	# Only /, the embedded files, /api/v1/*, /anmelden* and /abmelden pass.
+	# The PocketBase API and dashboard stay internal (SSH tunnel for operators).
+	@blocked {
+		path /_ /_/*
+		path /api/*
+		not path /api/v1/*
+	}
+	respond @blocked 404
+	request_body {
+		max_size 26MB
+	}
+}
+
+# --- Server A
+login.verein.example {
+	reverse_proxy 127.0.0.1:1411
+}
+
+mitglied.verein.example {
+	import fv
+	reverse_proxy 127.0.0.1:8091
+}
+
+# --- Server B
+betreuung.verein.example {
+	import fv
+	reverse_proxy 127.0.0.1:8092
+}
+
+dokumente.verein.example {
+	import fv
+	reverse_proxy 127.0.0.1:8093
+}

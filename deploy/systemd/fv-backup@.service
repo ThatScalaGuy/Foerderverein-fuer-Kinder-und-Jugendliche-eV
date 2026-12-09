@@ -1,0 +1,10 @@
+# Copies the nightly PocketBase backup (02:00, inside the service) encrypted to separate storage.
+[Unit]
+Description=Sicherung Förderverein %i
+After=fv@%i.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/fv/%i.restic.env
+ExecStart=/opt/fv/bin/fv-backup.sh /var/lib/fv-%i/backups
+Nice=10

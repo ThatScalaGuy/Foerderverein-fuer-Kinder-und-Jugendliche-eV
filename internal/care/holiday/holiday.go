@@ -121,13 +121,13 @@ func Occupancy(app core.App, dayID string) (int, error) {
 
 // DayInfo is the public availability of a day. No names.
 type DayInfo struct {
-	ID        string   `json:"id"`
-	Date      string   `json:"datum"`
-	Capacity  int      `json:"kapazitaet"`
-	Free      int      `json:"frei"`
-	EndTimes  []string `json:"zeiten"`
-	Booked    int      `json:"gebucht,omitempty"`
-	Waitlist  int      `json:"warteliste,omitempty"`
+	ID       string   `json:"id"`
+	Date     string   `json:"datum"`
+	Capacity int      `json:"kapazitaet"`
+	Free     int      `json:"frei"`
+	EndTimes []string `json:"zeiten"`
+	Booked   int      `json:"gebucht,omitempty"`
+	Waitlist int      `json:"warteliste,omitempty"`
 }
 
 // Days returns the days of a period with occupancy. internal adds booked and waitlist counts.

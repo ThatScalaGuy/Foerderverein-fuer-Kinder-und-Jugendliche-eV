@@ -385,8 +385,18 @@ func (i *Internal) route(method, path string, roles []string, h Handler) {
 	}))
 }
 
-func (i *Internal) GET(path string, roles []string, h Handler)    { i.route(http.MethodGet, path, roles, h) }
-func (i *Internal) POST(path string, roles []string, h Handler)   { i.route(http.MethodPost, path, roles, h) }
-func (i *Internal) PUT(path string, roles []string, h Handler)    { i.route(http.MethodPut, path, roles, h) }
-func (i *Internal) PATCH(path string, roles []string, h Handler)  { i.route(http.MethodPatch, path, roles, h) }
-func (i *Internal) DELETE(path string, roles []string, h Handler) { i.route(http.MethodDelete, path, roles, h) }
+func (i *Internal) GET(path string, roles []string, h Handler) {
+	i.route(http.MethodGet, path, roles, h)
+}
+func (i *Internal) POST(path string, roles []string, h Handler) {
+	i.route(http.MethodPost, path, roles, h)
+}
+func (i *Internal) PUT(path string, roles []string, h Handler) {
+	i.route(http.MethodPut, path, roles, h)
+}
+func (i *Internal) PATCH(path string, roles []string, h Handler) {
+	i.route(http.MethodPatch, path, roles, h)
+}
+func (i *Internal) DELETE(path string, roles []string, h Handler) {
+	i.route(http.MethodDelete, path, roles, h)
+}

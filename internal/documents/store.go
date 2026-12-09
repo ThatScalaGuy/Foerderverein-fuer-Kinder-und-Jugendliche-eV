@@ -292,4 +292,3 @@ func DeleteFolder(app core.App, id string, who *access.Person) error {
 		return audit.Log(tx, who, "ordner_geloescht", "folders", id)
 	})
 }
-

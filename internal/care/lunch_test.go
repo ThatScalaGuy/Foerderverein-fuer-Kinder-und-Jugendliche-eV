@@ -87,7 +87,7 @@ func TestLunchValidation(t *testing.T) {
 		{"tu": {"ende": "14:00", "essen": "vegetarisch"}}, // no meal on Tuesday
 		{"mo": {"ende": "15:00", "essen": "kein"}},        // end time not offered
 		{"sa": {"ende": "14:00", "essen": "kein"}},        // weekend
-		{},                                                // no day
+		{}, // no day
 	}
 	for i, plan := range cases {
 		f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", registration(key(10+i), "X", plan), nil).Expect(t, 422)

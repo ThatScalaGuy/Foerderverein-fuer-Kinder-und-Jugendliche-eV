@@ -15,7 +15,7 @@ type Config struct {
 	OIDCClient   string // FV_OIDC_CLIENT_ID
 	OIDCSecret   string // FV_OIDC_CLIENT_SECRET
 	MailFrom     string // FV_MAIL_FROM
-	MailFromName string // FV_MAIL_FROM_NAME
+	MailFromName string // FV_MAIL_FROM_NAME, default "Förderverein"
 	SMTPHost     string // FV_SMTP_HOST
 	SMTPPort     int    // FV_SMTP_PORT
 	SMTPUser     string // FV_SMTP_USER
@@ -41,6 +41,9 @@ func LoadConfig(needFieldKey, dev bool) (Config, error) {
 		c.SMTPPort = 587
 	}
 	c.SMTPTLS = os.Getenv("FV_SMTP_TLS") == "true"
+	if c.MailFromName == "" {
+		c.MailFromName = "Förderverein" // PocketBase refuses an empty sender name
+	}
 	c.BaseURL = strings.TrimRight(c.BaseURL, "/")
 
 	var missing []string

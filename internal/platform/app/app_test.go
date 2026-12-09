@@ -21,8 +21,8 @@ func (fixedAudience) Check(core.App, string) error { return nil }
 func (fixedAudience) Recipients(core.App, string) ([]string, error) {
 	return []string{"a@x.test", "A@x.test ", "b@x.test"}, nil
 }
-func (fixedAudience) Describe(core.App, string) string        { return "alle" }
-func (fixedAudience) List(core.App) ([][2]string, error)      { return [][2]string{{"alle", "Alle"}}, nil }
+func (fixedAudience) Describe(core.App, string) string   { return "alle" }
+func (fixedAudience) List(core.App) ([][2]string, error) { return [][2]string{{"alle", "Alle"}}, nil }
 
 func def() app.Definition {
 	return app.Definition{
@@ -31,7 +31,9 @@ func def() app.Definition {
 		TextKeys:  []string{"datenschutz"},
 		Audiences: func(*app.Service) outbox.Audiences { return fixedAudience{} },
 		Routes: func(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Internal) {
-			in.GET("/team", []string{"test-team"}, func(e *core.RequestEvent, p *access.Person) error { return e.JSON(200, map[string]string{"ok": p.Name}) })
+			in.GET("/team", []string{"test-team"}, func(e *core.RequestEvent, p *access.Person) error {
+				return e.JSON(200, map[string]string{"ok": p.Name})
+			})
 			in.POST("/team", []string{"test-team"}, func(e *core.RequestEvent, p *access.Person) error { return e.NoContent(204) })
 		},
 	}

@@ -1,0 +1,43 @@
+# One instance per service: fv@mitglied, fv@betreuung, fv@dokumente.
+# Program /opt/fv/bin/fv-<instance>, settings /etc/fv/<instance>.env, data /var/lib/fv-<instance>.
+[Unit]
+Description=Förderverein %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fv-%i
+Group=fv-%i
+EnvironmentFile=/etc/fv/%i.env
+ExecStart=/opt/fv/bin/fv-%i serve --http ${FV_HTTP} --dir /var/lib/fv-%i
+Restart=on-failure
+RestartSec=5
+StateDirectory=fv-%i
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

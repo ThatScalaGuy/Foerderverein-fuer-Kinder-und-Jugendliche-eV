@@ -34,14 +34,16 @@ func Save(app core.App, cs ...*core.Collection) error {
 	return nil
 }
 
-func Text(name string) *core.TextField           { return &core.TextField{Name: name, Max: 5000} }
-func Required(name string) *core.TextField       { return &core.TextField{Name: name, Max: 500, Required: true} }
-func Long(name string, max int) *core.TextField  { return &core.TextField{Name: name, Max: max} }
-func Int(name string) *core.NumberField          { return &core.NumberField{Name: name, OnlyInt: true} }
-func Bool(name string) *core.BoolField           { return &core.BoolField{Name: name} }
-func JSON(name string) *core.JSONField           { return &core.JSONField{Name: name, MaxSize: 1 << 20} }
-func Instant(name string) *core.DateField        { return &core.DateField{Name: name} }
-func Email(name string) *core.EmailField         { return &core.EmailField{Name: name} }
+func Text(name string) *core.TextField { return &core.TextField{Name: name, Max: 5000} }
+func Required(name string) *core.TextField {
+	return &core.TextField{Name: name, Max: 500, Required: true}
+}
+func Long(name string, max int) *core.TextField { return &core.TextField{Name: name, Max: max} }
+func Int(name string) *core.NumberField         { return &core.NumberField{Name: name, OnlyInt: true} }
+func Bool(name string) *core.BoolField          { return &core.BoolField{Name: name} }
+func JSON(name string) *core.JSONField          { return &core.JSONField{Name: name, MaxSize: 1 << 20} }
+func Instant(name string) *core.DateField       { return &core.DateField{Name: name} }
+func Email(name string) *core.EmailField        { return &core.EmailField{Name: name} }
 
 // Day is a calendar day stored as text YYYY-MM-DD.
 func Day(name string) *core.TextField {

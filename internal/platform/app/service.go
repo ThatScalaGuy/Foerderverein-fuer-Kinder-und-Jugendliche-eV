@@ -227,6 +227,22 @@ func Main(def Definition) {
 			return err
 		},
 	})
+	pb.RootCmd.AddCommand(&cobra.Command{
+		Use:   "end-sessions",
+		Short: "Delete all staff sessions (after a restore)",
+		RunE: func(*cobra.Command, []string) error {
+			if err := pb.RunAllMigrations(); err != nil {
+				return err
+			}
+			res, err := pb.DB().NewQuery("DELETE FROM sessions").Execute()
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			fmt.Printf("%d sessions ended\n", n)
+			return nil
+		},
+	})
 	if err := pb.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

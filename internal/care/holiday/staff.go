@@ -306,7 +306,7 @@ func DayList(app core.App, dayID string, withWaitlist bool) ([]Participant, erro
 	err := app.DB().NewQuery(`SELECT b.id AS BookingID, b.booking_number AS Number, b.child_first_name AS FirstName, b.child_last_name AS LastName,
 		b.class AS Class, pl.end_time AS End, b.contact1_name AS Contact, b.contact1_phone AS Phone, b.contact2_phone AS Phone2, pl.status AS Status
 		FROM holiday_places pl JOIN holiday_bookings b ON b.id = pl.booking
-		WHERE pl.day = {:d} AND pl.status IN `+statuses+`
+		WHERE pl.day = {:d} AND pl.status IN ` + statuses + `
 		ORDER BY pl.status, pl.end_time, b.child_last_name, b.child_first_name`).Bind(dbx.Params{"d": dayID}).All(&out)
 	for i := range out {
 		out[i].Status = statusAPI[out[i].Status]
