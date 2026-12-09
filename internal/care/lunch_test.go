@@ -218,3 +218,20 @@ func TestClosedDay(t *testing.T) {
 		t.Fatal(days)
 	}
 }
+
+// WEB-02: after the deadline an old link from a mail creates no registration, and the page says so.
+func TestLunchOldLinkAfterDeadline(t *testing.T) {
+	f := setupLunch(t)
+	f.env.Now = now.Add(241 * time.Hour)
+	y := f.env.Do("GET", "/api/v1/mittag/2026-27", nil, nil).Expect(t, 200).JSON(t)
+	if y["offen"] != false {
+		t.Fatal(y["offen"])
+	}
+	r := f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", registration(key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}}), nil).Expect(t, 409).JSON(t)
+	if r["fehler"] != "geschlossen" {
+		t.Fatal(r)
+	}
+	if n, _ := f.env.App.CountRecords("lunch_registrations"); n != 0 {
+		t.Fatal("stored", n)
+	}
+}

@@ -68,8 +68,17 @@ Every story in `docs/user-stories.md` and every route in `docs/implementierung/`
 - [x] Code language: identifiers, comments, CSS classes and slots in English (D20)
 - [x] Review of the fixes: restore keeps records still in use, search hides folders of single shares, member lists sort in German order like the screen. Last review found nothing.
 
-## Not built (Ausbau in the plan)
+## Ausbau (package 7)
 
-- S4 Abfragen (KOM-03), deadline reminders (C9) and confirmation by link
-- DOK-02 editing together in real time
-- Homepage (WEB-01/02) is a separate track; the services provide the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`
+- [x] Deadline reminders with the general form link (C9, D25)
+- [x] Closing days for school years (D26)
+- [x] Image previews in S5 (D27)
+- [x] S4 surveys `fv-abfragen` with versioned questions, evaluation and export, wired into build, CI, Playwright and deploy (KOM-03, D28)
+- [x] Confirmation of holiday bookings by link (D29)
+- [x] Already in earlier rounds: waitlist (FER-03), archive (BET-03), cancellation receipt and change log (MIT-04), receipt mails without child or bank data (C10)
+- [x] Review of all topics; confirmed findings fixed (reminder loop, preview memory, survey versions, reopening a survey)
+
+## Not in this repository (by the plan, D30)
+
+- Homepage (WEB-01/02): separate track of the editors. Delivered here: the four entries, the deadline behavior and the `test-period` command, all tested.
+- DOK-02 editing at the same time: not built in-house by the plan; the replacement would be Nextcloud. The ZIP export of the folder tree for that move is built.

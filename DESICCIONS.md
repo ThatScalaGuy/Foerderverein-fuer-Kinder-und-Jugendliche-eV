@@ -87,7 +87,7 @@ The Playwright tests run the Vite dev server on a phone viewport and answer `/ap
 
 ## D19 · One systemd template
 
-`fv@.service` serves all three services (`fv@mitglied`, `fv@betreuung`, `fv@dokumente`), each with its own user, settings file and state directory. The nightly PocketBase backup runs inside the service at 02:00; `fv-backup@.timer` copies it with restic at 03:00.
+`fv@.service` serves all services (`fv@mitglied`, `fv@betreuung`, `fv@dokumente`, `fv@abfragen`), each with its own user, settings file and state directory. The nightly PocketBase backup runs inside the service at 02:00; `fv-backup@.timer` copies it with restic at 03:00.
 
 ## D20 · English code, German contract
 Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.
@@ -100,3 +100,29 @@ Public forms must send a published version of the privacy and mandate text; vers
 
 ## D23 · Deletion periods start at the documented trigger
 Cancellations age from the effective end (confirmed) or the decision (refused, withdrawn). Care data ages from the end of the school year or the last holiday day, whether or not the period was archived. Archiving is only possible after the last day.
+
+## D24 · Ausbau topics are built
+Package 7 lists the Ausbau topics one by one. All topics that the plan gives to this repository are built: waitlist and archive (D10), deadline reminders, closing days, previews in S5, S4 surveys and confirmation by link. MIT-04 (receipt and change log) was already part of S2. D19 now covers `fv@abfragen` too. Each topic can stay switched off until the board accepts it: reminders, closing days and confirmation by link are off per period until set.
+
+## D25 · Deadline reminders (C9)
+A school year or holiday period can name one care audience and a number of days. The nightly job sends one mailing per deadline through the normal mailing path, so the recipients come from the data at send time. The mail holds only the title, the deadline and the general form link. A moved deadline gets a new reminder. One failing period does not stop the others.
+
+## D26 · Closing days
+"Schließtage" means days of a school year without lunch care. They are listed per school year. On such a day the day list is empty and the kitchen order is 0, in view, print and export. Holiday periods list their days one by one and need no closing days.
+
+## D27 · Previews in S5
+Only JPEG, PNG and GIF get a preview, made with the Go image packages and scaled to 480 px wide. It has the same right check as the download and is built on each request, never stored. Images above 24 MP get no preview, and only one decode runs at a time, so a crafted file cannot use up the memory. PDF previews would need an external tool, so there are none.
+
+## D28 · S4 surveys (fv-abfragen)
+- Own service, own database, own Pocket ID client, role `abfragen-pflege`. It imports no other domain (boundary test).
+- No recipient lists and no mail sending: S2 or S3 sends the link `/umfrage/{kennung}` as a mailing to their own audience.
+- Fixed question kinds: short text, long text, number, one choice, several choices, yes/no. The form warns against sensitive data.
+- Once a survey is open or has answers, a change of the questions raises the version. Every answer keeps its version, and a form loaded before the change is refused.
+- Public form protection as in S2 and S3: request key with replay check, honeypot, origin and JSON only, rate limit, privacy text version.
+- A survey ends at its deadline or by hand. The deletion period counts from the end. A closed survey only takes a new deadline, so it can open again.
+
+## D29 · Confirmation by link
+Switchable per holiday period, with a hold time of 1 to 168 hours (default 48). A form booking keeps its places as normal "booked" places, so they count as occupied everywhere and the booking transaction is unchanged. The booking stores only a SHA-256 hash of a random token. The token travels in the URL fragment of the mail link, so it reaches no server log, and the page confirms only on a button click (a POST), so mail scanners that open links do not confirm. A job every 5 minutes cancels the places of bookings nobody confirmed and mails the parent. Staff entries need no confirmation.
+
+## D30 · Homepage and DOK-02 are not part of this repository
+`umsetzungsplanung.md` gives the homepage (WEB-01/02) to the editors as a separate track. This repository delivers only what the plan asks for there: the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`, the deadline behavior (an old link after the deadline creates nothing, cancellation stays possible) and the `test-period` command. All three are tested. DOK-02 (editing together at the same time) is "Im Eigenbau nicht vorgesehen". If the board needs it, a hosted Nextcloud replaces S5, and S5 exports its folder tree as ZIP for the move. That export is built and tested.
