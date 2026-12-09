@@ -8,7 +8,7 @@ import { navigate, searchParam } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { planSummary, mealLabel, type Plan } from './plan'
-import { isLead, statusButtons, statusLabel, windowText, val, type Year } from './common'
+import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
 
 const regStatus: Record<string, string> = { eingegangen: 'eingegangen', uebernommen: 'übernommen', abgelehnt: 'abgelehnt', beendet: 'beendet' }
 
@@ -57,9 +57,13 @@ export class BtSchoolYear extends Page {
   f: Record<string, string> = {}
   times: Record<string, string> = {}
   mealDays = new Set<string>()
+  groups: Group[] = []
+  reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
   async load() {
     this.y = await api.get<Year>(`/intern/mittag/schuljahre/${this.slug}`)
     const y = this.y
+    this.reminder = { zielgruppe: y.erinnerung.zielgruppe, tage_vorher: y.erinnerung.tage_vorher || 3 }
+    if (isLead()) this.groups = await loadGroups()
     this.f = { bezeichnung: y.bezeichnung, beginn: y.beginn, ende: y.ende, von: localInput(y.anmeldung_von), bis: localInput(y.anmeldung_bis), hinweis: y.hinweis }
     this.times = Object.fromEntries(weekdays.map(([wd]) => [wd, (y.zeiten_je_tag[wd] ?? []).join(', ')]))
     this.mealDays = new Set(y.essenstage)
@@ -75,7 +79,7 @@ export class BtSchoolYear extends Page {
     }
     return this.act(() => api.patch(`/intern/mittag/schuljahre/${this.y!.id}`, {
       bezeichnung: this.f.bezeichnung, beginn: this.f.beginn, ende: this.f.ende, hinweis: this.f.hinweis,
-      anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays],
+      anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays], erinnerung: this.reminder,
     }), 'Gespeichert.')
   }
   view() {
@@ -110,6 +114,7 @@ export class BtSchoolYear extends Page {
               ${this.fe('zeiten_je_tag') ? html`<p class="error-text">Bitte Zeiten im Format HH:MM angeben.</p>` : nothing}
             </fieldset>
             <fv-feld label="Hinweis" type="textarea" .value=${this.f.hinweis} @input=${inp('hinweis')}></fv-feld>
+            ${reminderFields(this.reminder, this.groups, (k) => this.fe(k))}
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
           </form>`
         : html`<dl class="details"><dt>Zeitraum</dt><dd>${day(y.beginn)} bis ${day(y.ende)}</dd>

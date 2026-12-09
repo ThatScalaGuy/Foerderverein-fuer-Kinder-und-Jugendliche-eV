@@ -8,7 +8,7 @@ import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import type { Day } from './plan'
-import { isLead, statusButtons, statusLabel, windowText, val, type Holiday, type DayInfo } from './common'
+import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Holiday, type DayInfo } from './common'
 
 const placeStatus: Record<string, string> = { belegt: 'belegt', storniert: 'storniert', warteliste: 'Warteliste' }
 
@@ -59,8 +59,12 @@ export class BtPeriod extends Page {
   f: Record<string, string> = {}
   waitlist = false
   specs: DaySpec[] = []
+  groups: Group[] = []
+  reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
   async load() {
     const p = (this.p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`))
+    this.reminder = { zielgruppe: p.erinnerung.zielgruppe, tage_vorher: p.erinnerung.tage_vorher || 3 }
+    if (isLead()) this.groups = await loadGroups()
     this.f = { bezeichnung: p.bezeichnung, von: localInput(p.anmeldung_von), bis: localInput(p.anmeldung_bis), hinweis: p.hinweis, zeiten: p.zeiten.join(', ') }
     this.waitlist = p.warteliste
     this.specs = p.tage.map((d) => ({ datum: d.datum, kapazitaet: String(d.kapazitaet), zeiten: d.zeiten.join(', ') === p.zeiten.join(', ') ? '' : d.zeiten.join(', ') }))
@@ -87,7 +91,7 @@ export class BtPeriod extends Page {
         ? html`<h2>Einstellungen</h2>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ferien/zeitraeume/${p.id}`, {
             bezeichnung: this.f.bezeichnung, hinweis: this.f.hinweis, anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis),
-            zeiten: this.times(this.f.zeiten), warteliste: this.waitlist }), 'Gespeichert.') }}>
+            zeiten: this.times(this.f.zeiten), warteliste: this.waitlist, erinnerung: this.reminder }), 'Gespeichert.') }}>
             <fv-feld label="Bezeichnung" required .value=${this.f.bezeichnung} .error=${this.fe('bezeichnung')} @input=${inp('bezeichnung')}></fv-feld>
             <div class="row">
               <fv-feld label="Anmeldung ab" type="datetime-local" .value=${this.f.von} @input=${inp('von')}></fv-feld>
@@ -96,6 +100,7 @@ export class BtPeriod extends Page {
             <fv-feld label="Abholzeiten" hint="durch Komma getrennt, z. B. 12:00, 14:00, 16:00" .value=${this.f.zeiten} .error=${this.fe('zeiten')} @input=${inp('zeiten')}></fv-feld>
             <label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => (this.waitlist = (e.target as HTMLInputElement).checked)} /><span>Warteliste für volle Tage anbieten</span></label>
             <fv-feld label="Hinweis" type="textarea" .value=${this.f.hinweis} @input=${inp('hinweis')}></fv-feld>
+            ${reminderFields(this.reminder, this.groups, (k) => this.fe(k))}
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
           </form>
           <h2>Tage und Kapazität</h2>

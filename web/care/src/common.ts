@@ -1,7 +1,7 @@
 // Types and helpers of the internal S3 pages.
 
 import { html, nothing } from 'lit'
-import { hasRole } from '../../ui/src/api'
+import { api, hasRole } from '../../ui/src/api'
 import { instant } from '../../ui/src/format'
 
 export const TEAM = ['betreuung-team', 'betreuung-leitung']
@@ -16,6 +16,25 @@ export interface PeriodBase {
   hinweis: string
   anmeldung_von?: string
   anmeldung_bis?: string
+  erinnerung: Reminder
+}
+export interface Reminder {
+  zielgruppe: string
+  tage_vorher: number
+}
+export type Group = { id: string; name: string }
+
+export const loadGroups = () => api.get<Group[]>('/intern/sendungen/zielgruppen')
+
+/** Reminder before the registration deadline (C9). Changes r in place. */
+export function reminderFields(r: Reminder, groups: Group[], fe: (k: string) => string) {
+  return html`<fieldset><legend>Erinnerung vor Anmeldeschluss</legend>
+    <fv-auswahl label="Empfänger" .value=${r.zielgruppe} .error=${fe('erinnerung.zielgruppe')}
+      .options=${[{ value: '', label: 'keine Erinnerung' }, ...groups.map((g) => ({ value: g.id, label: g.name }))]}
+      @change=${(e: Event) => (r.zielgruppe = (e.target as HTMLSelectElement).value)}></fv-auswahl>
+    <fv-feld label="Tage vorher" type="number" min="1" max="60" .value=${String(r.tage_vorher || 3)} .error=${fe('erinnerung.tage_vorher')}
+      hint="Die Mail enthält nur den Link zum Formular." @input=${(e: Event) => (r.tage_vorher = Number((e.target as HTMLInputElement).value))}></fv-feld>
+  </fieldset>`
 }
 export interface Year extends PeriodBase {
   beginn: string

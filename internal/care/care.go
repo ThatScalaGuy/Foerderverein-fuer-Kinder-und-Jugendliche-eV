@@ -72,7 +72,7 @@ func Definition() app.Definition {
 		Name:       "fv-betreuung",
 		Roles:      []string{RoleTeam, RoleLead},
 		OpsRoles:   lead,
-		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}},
+		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}},
 		UI:         careui.Files(),
 		Templates:  templates,
 		TextKeys:   []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},
@@ -94,6 +94,7 @@ func jobs(s *app.Service) error {
 			holiday.CloseExpired(s.App, clock.DB(now)),
 			lunch.CloseExpired(s.App, clock.DB(now)),
 			lunch.EndPast(s.App, clock.Today(s.Clock)),
+			sendReminders(s, clock.Today(s.Clock)),
 		} {
 			if err != nil {
 				s.App.Logger().Error("nightly care job failed", "error", err.Error())

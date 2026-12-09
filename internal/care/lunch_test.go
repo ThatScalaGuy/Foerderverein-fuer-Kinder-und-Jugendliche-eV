@@ -1,10 +1,12 @@
 package care_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/thatscalaguy/foerderverein/internal/care"
+	"github.com/thatscalaguy/foerderverein/internal/platform/clock"
 	"github.com/thatscalaguy/foerderverein/internal/platform/testutil"
 )
 
@@ -134,4 +136,39 @@ func TestLunchTeamCannotDecide(t *testing.T) {
 	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/uebernehmen", nil, &f.team).Expect(t, 403)
 	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/ablehnen", nil, &f.lead).Expect(t, 204)
 	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/uebernehmen", nil, &f.lead).Expect(t, 409)
+}
+
+// A reminder goes out once per deadline, holds only the general link and reaches only the audience.
+func TestDeadlineReminder(t *testing.T) {
+	f := setupLunch(t)
+	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}})
+	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:x", "tage_vorher": 3}}, &f.lead).Expect(t, 422)
+	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	if _, err := f.env.S.Outbox.Run(f.env.App); err != nil { // confirmations of the registration
+		t.Fatal(err)
+	}
+	run := func() int {
+		before := f.env.Mail.Count()
+		if err := care.SendReminders(f.env.S, clock.Today(f.env.Clock())); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.env.S.Outbox.Run(f.env.App); err != nil {
+			t.Fatal(err)
+		}
+		return f.env.Mail.Count() - before
+	}
+	if n := run(); n != 0 {
+		t.Fatalf("too early: %d", n)
+	}
+	f.env.Now = now.Add(8 * 24 * time.Hour) // deadline is now + 10 days
+	if n := run(); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
+	m := f.env.Mail.Sent[len(f.env.Mail.Sent)-1]
+	if !strings.Contains(m.Text, "/mittag/2026-27") || strings.Contains(m.Text, "Anna") || m.To[0].Address != "anna@example.org" {
+		t.Fatal(m.Text)
+	}
+	if n := run(); n != 0 {
+		t.Fatalf("sent twice: %d", n)
+	}
 }

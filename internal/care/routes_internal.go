@@ -55,9 +55,10 @@ type periodBody struct {
 	MealDays  *[]string            `json:"essenstage"`
 	Ends2     *[]string            `json:"zeiten"`
 	Waitlist  *bool                `json:"warteliste"`
+	Reminder  *reminderBody        `json:"erinnerung"`
 }
 
-func (b periodBody) apply(r *core.Record, isYear bool) ([]string, error) {
+func (b periodBody) apply(a core.App, r *core.Record, isYear bool) ([]string, error) {
 	f := web.Fields{}
 	var changed []string
 	set := func(field string, v any) {
@@ -124,6 +125,12 @@ func (b periodBody) apply(r *core.Record, isYear bool) ([]string, error) {
 			set("waitlist", *b.Waitlist)
 		}
 	}
+	if b.Reminder != nil {
+		f.If(b.Reminder.Audience != "" && (b.Reminder.Days < 1 || b.Reminder.Days > 60), "erinnerung.tage_vorher", "ungueltig")
+		f.If(b.Reminder.Audience != "" && (audiences{}).Check(a, b.Reminder.Audience) != nil, "erinnerung.zielgruppe", "ungueltig")
+		set("reminder_audience", b.Reminder.Audience)
+		set("reminder_days", b.Reminder.Days)
+	}
 	if !r.GetDateTime("open_from").IsZero() && !r.GetDateTime("open_until").IsZero() && !r.GetDateTime("open_from").Before(r.GetDateTime("open_until")) {
 		f.Set("anmeldung_bis", "vor_beginn")
 	}
@@ -150,7 +157,7 @@ func savePeriod(s *app.Service, e *core.RequestEvent, p *access.Person, coll str
 	} else if !period.Writable(r) {
 		return web.Closed("Archivierte Zeiträume sind schreibgeschützt.")
 	}
-	changed, err := b.apply(r, isYear)
+	changed, err := b.apply(s.App, r, isYear)
 	if err != nil {
 		return err
 	}
@@ -180,12 +187,14 @@ func yearJSON(y *core.Record) map[string]any {
 	m := period.JSON(y)
 	m["beginn"], m["ende"] = y.GetString("starts_on"), y.GetString("ends_on")
 	m["zeiten_je_tag"], m["essenstage"] = lunch.EndTimes(y), lunch.MealDays(y)
+	m["erinnerung"] = reminderJSON(y)
 	return m
 }
 
 func periodJSON(s *app.Service, p *core.Record) map[string]any {
 	m := period.JSON(p)
 	m["zeiten"], m["warteliste"] = holiday.PeriodEndTimes(p), p.GetBool("waitlist")
+	m["erinnerung"] = reminderJSON(p)
 	days, _ := holiday.Days(s.App, p, true)
 	m["tage"] = days
 	return m
