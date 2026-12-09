@@ -1,5 +1,5 @@
 # Caddy in front of the services. Replace verein.example with the real domain.
-# Server A: login and membership. Server B: care and documents. Delete the sites a server does not run.
+# Server A: login and membership. Server B: care, documents and surveys. Delete the sites a server does not run.
 
 {
 	email technik@verein.example
@@ -45,4 +45,9 @@ betreuung.verein.example {
 dokumente.verein.example {
 	import fv
 	reverse_proxy 127.0.0.1:8093
+}
+
+abfragen.verein.example {
+	import fv
+	reverse_proxy 127.0.0.1:8094
 }

@@ -2,7 +2,7 @@
   "name": "foerderverein-web",
   "private": true,
   "type": "module",
-  "workspaces": ["ui", "membership", "care", "documents"],
+  "workspaces": ["ui", "membership", "care", "documents", "surveys"],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "check": "tsc -p tsconfig.json --noEmit",

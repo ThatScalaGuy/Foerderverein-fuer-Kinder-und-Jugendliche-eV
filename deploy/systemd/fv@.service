@@ -1,4 +1,4 @@
-# One instance per service: fv@mitglied, fv@betreuung, fv@dokumente.
+# One instance per service: fv@mitglied, fv@betreuung, fv@dokumente, fv@abfragen.
 # Program /opt/fv/bin/fv-<instance>, settings /etc/fv/<instance>.env, data /var/lib/fv-<instance>.
 [Unit]
 Description=Förderverein %i

@@ -7,6 +7,7 @@ Dateien für die Installation auf Debian oder Ubuntu. Platzhalter: `verein.examp
 | S2 Mitgliedschaft | `fv-mitglied` | 8091 | `fv@mitglied` | `/etc/fv/mitglied.env` | `/var/lib/fv-mitglied` |
 | S3 Betreuung | `fv-betreuung` | 8092 | `fv@betreuung` | `/etc/fv/betreuung.env` | `/var/lib/fv-betreuung` |
 | S5 Dokumente | `fv-dokumente` | 8093 | `fv@dokumente` | `/etc/fv/dokumente.env` | `/var/lib/fv-dokumente` |
+| S4 Abfragen | `fv-abfragen` | 8094 | `fv@abfragen` | `/etc/fv/abfragen.env` | `/var/lib/fv-abfragen` |
 
 ## Installation je Dienst
 
@@ -29,9 +30,9 @@ Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092
 
 ## Pocket ID
 
-- Ein OIDC-Client je Dienst, Client-ID wie in der Env-Datei (`fv-mitglied`, `fv-betreuung`, `fv-dokumente`).
+- Ein OIDC-Client je Dienst, Client-ID wie in der Env-Datei (`fv-mitglied`, `fv-betreuung`, `fv-dokumente`, `fv-abfragen`).
 - Callback-URL: `https://<dienst>.verein.example/anmelden/rueckruf`. Logout-URL: `https://<dienst>.verein.example/`.
-- Gruppen sind die Rollen: `mitglied-vorstand`, `mitglied-mandat`, `betreuung-leitung`, `betreuung-team`, `dokumente-verwaltung` und für Dokumentfreigaben `gruppe-…`.
+- Gruppen sind die Rollen: `mitglied-vorstand`, `mitglied-mandat`, `betreuung-leitung`, `betreuung-team`, `dokumente-verwaltung`, `abfragen-pflege` und für Dokumentfreigaben `gruppe-…`.
 - Je Client nur die Gruppen erlauben, die der Dienst kennt. Der Dienst liest die Gruppen bei jeder Anmeldung.
 - Ein Entzug wirkt bei der nächsten Anmeldung. Sofort wirkt er über „Sitzungen beenden“ auf der Betriebsseite des Dienstes.
 - Pocket ID braucht zwei Verwalter. Bei jedem Vorstandswechsel die Verwalter, die Serverzugänge, den Feldschlüssel und die Sicherungspasswörter prüfen.

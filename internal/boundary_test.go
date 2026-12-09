@@ -12,7 +12,7 @@ import (
 // The domain packages never import each other, so one service binary holds no code of another's tables.
 func TestDomainsDoNotImportEachOther(t *testing.T) {
 	const mod = "github.com/thatscalaguy/foerderverein/internal/"
-	domains := []string{"membership", "care", "documents"}
+	domains := []string{"membership", "care", "documents", "surveys"}
 	for _, d := range domains {
 		err := filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
 			if err != nil || e.IsDir() || !strings.HasSuffix(p, ".go") {

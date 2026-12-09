@@ -5,6 +5,7 @@ const apps = [
   { name: 'care', port: 5182 },
   { name: 'membership', port: 5181 },
   { name: 'documents', port: 5183 },
+  { name: 'surveys', port: 5184 },
 ]
 
 export default defineConfig({

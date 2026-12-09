@@ -1,0 +1,7 @@
+{
+  "name": "@fv/surveys",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build", "dev": "vite" },
+  "dependencies": { "@fv/ui": "*" }
+}

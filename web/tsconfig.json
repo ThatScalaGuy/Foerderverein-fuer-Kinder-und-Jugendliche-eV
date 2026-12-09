@@ -10,5 +10,5 @@
     "isolatedModules": true,
     "types": ["vite/client"]
   },
-  "include": ["ui/src", "membership/src", "care/src", "documents/src"]
+  "include": ["ui/src", "membership/src", "care/src", "documents/src", "surveys/src"]
 }

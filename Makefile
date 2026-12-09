@@ -1,5 +1,5 @@
 # Build: web first, because the Go programs embed web/*/dist.
-SERVICES := membership:fv-mitglied care:fv-betreuung documents:fv-dokumente
+SERVICES := membership:fv-mitglied care:fv-betreuung documents:fv-dokumente surveys:fv-abfragen
 BUILDFLAGS := -trimpath -ldflags="-s -w"
 
 .PHONY: all web build dev test e2e check
