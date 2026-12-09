@@ -4,7 +4,7 @@ import { api, query, hasRole, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
-import { defineOps, opsRoutes, FvTexte } from '../../ui/src/ops'
+import { defineOps, opsRoutes, FvTexts } from '../../ui/src/ops'
 import type { Column } from '../../ui/src/elements'
 import { emptyPerson, roleLabel, masked, val, type Person, type Relative } from './forms'
 
@@ -43,7 +43,7 @@ interface Duplicate {
   grund: string
 }
 
-class MvUebersicht extends Page {
+class MvOverview extends Page {
   d: { offene_antraege: number; offene_kuendigungen: number; mitglieder: number; zustellfehler: number; anstehende_austritte: MemberRow[] } | null = null
   async load() {
     this.d = await api.get('/intern/uebersicht')
@@ -51,11 +51,11 @@ class MvUebersicht extends Page {
   view() {
     const d = this.d!
     return html`<h1>Übersicht</h1>${stamp()}
-      <div class="karten">
-        <div class="karte"><h2>Offene Anträge</h2><p class="zahl">${d.offene_antraege}</p><a href="/intern/antraege">Anträge</a></div>
-        <div class="karte"><h2>Offene Kündigungen</h2><p class="zahl">${d.offene_kuendigungen}</p><a href="/intern/kuendigungen">Kündigungen</a></div>
-        <div class="karte"><h2>Mitglieder</h2><p class="zahl">${d.mitglieder}</p><a href="/intern/mitglieder">Mitgliederliste</a></div>
-        ${d.zustellfehler ? html`<div class="karte"><h2>Zustellfehler</h2><p class="zahl voll">${d.zustellfehler}</p><a href="/intern/betrieb">Betrieb</a></div>` : nothing}
+      <div class="cards">
+        <div class="card"><h2>Offene Anträge</h2><p class="figure">${d.offene_antraege}</p><a href="/intern/antraege">Anträge</a></div>
+        <div class="card"><h2>Offene Kündigungen</h2><p class="figure">${d.offene_kuendigungen}</p><a href="/intern/kuendigungen">Kündigungen</a></div>
+        <div class="card"><h2>Mitglieder</h2><p class="figure">${d.mitglieder}</p><a href="/intern/mitglieder">Mitgliederliste</a></div>
+        ${d.zustellfehler ? html`<div class="card"><h2>Zustellfehler</h2><p class="figure full">${d.zustellfehler}</p><a href="/intern/betrieb">Betrieb</a></div>` : nothing}
       </div>
       <h2>Austritte in den nächsten 60 Tagen</h2>
       ${d.anstehende_austritte.length === 0 ? html`<p>Keine.</p>` : html`<ul>${d.anstehende_austritte.map((m) => html`<li>${day(m.austritt_am!)}: <a href=${`/intern/mitglieder/${m.id}`}>${m.nachname}, ${m.vorname}</a> (${m.mitgliedsnummer})</li>`)}</ul>`}`
@@ -79,7 +79,7 @@ interface AppRow extends Person {
   moegliche_dubletten?: Duplicate[]
 }
 
-class MvAntraege extends Page {
+class MvApplications extends Page {
   rows: AppRow[] = []
   status = searchParam('status') || 'offen'
   async load() {
@@ -88,7 +88,7 @@ class MvAntraege extends Page {
   }
   view() {
     return html`<h1>Anträge</h1>
-      <form class="zeile no-print" @submit=${(e: Event) => e.preventDefault()}>
+      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
         <fv-auswahl label="Status" .value=${this.status} @change=${(e: Event) => { this.status = val(e); void this.reload() }}
           .options=${[{ value: 'offen', label: 'offen' }, { value: '', label: 'alle' }, ...['eingegangen', 'in_pruefung', 'aufgenommen', 'abgelehnt', 'zurueckgezogen'].map((s) => ({ value: s, label: label(s) }))]}></fv-auswahl>
       </form>
@@ -101,7 +101,7 @@ class MvAntraege extends Page {
   }
 }
 
-class MvAntrag extends Page {
+class MvApplication extends Page {
   static properties = { aid: {} }
   declare aid: string
   a: AppRow | null = null
@@ -120,9 +120,9 @@ class MvAntrag extends Page {
     return html`<h1>Antrag ${a.vorname} ${a.nachname}</h1>
       <p><a href="/intern/antraege">Alle Anträge</a> · Status: <strong>${label(a.status)}</strong> · Eingang ${instant(a.eingang)}</p>
       ${a.moegliche_dubletten?.length
-        ? html`<fv-meldung art="fehler"><strong>Mögliche Dublette:</strong> ${a.moegliche_dubletten.map((d) => html`<a href=${d.art === 'mitglied' ? `/intern/mitglieder/${d.id}` : `/intern/antraege/${d.id}`}>${d.name}${d.mitgliedsnummer ? ` (${d.mitgliedsnummer})` : ''}</a> `)}</fv-meldung>`
+        ? html`<fv-meldung kind="fehler"><strong>Mögliche Dublette:</strong> ${a.moegliche_dubletten.map((d) => html`<a href=${d.art === 'mitglied' ? `/intern/mitglieder/${d.id}` : `/intern/antraege/${d.id}`}>${d.name}${d.mitgliedsnummer ? ` (${d.mitgliedsnummer})` : ''}</a> `)}</fv-meldung>`
         : nothing}
-      <dl class="angaben">
+      <dl class="details">
         <dt>Anschrift</dt><dd>${a.strasse}, ${a.plz} ${a.ort}</dd>
         <dt>Kontakt</dt><dd>${a.email}${a.telefon ? `, ${a.telefon}` : ''}</dd>
         ${a.eintritt_wunsch ? html`<dt>Beginn gewünscht</dt><dd>${day(a.eintritt_wunsch)}</dd>` : nothing}
@@ -133,14 +133,14 @@ class MvAntrag extends Page {
       </dl>
       ${open
         ? html`<fv-feld label="Notiz" type="textarea" .value=${this.note} @input=${(e: Event) => (this.note = val(e))}></fv-feld>
-          <p class="knoepfe">
+          <p class="buttons">
             ${a.status === 'eingegangen' ? html`<button @click=${() => this.act(() => api.post(`/intern/antraege/${a.id}/pruefen`, { notiz: this.note }), 'In Prüfung.')}>In Prüfung nehmen</button>` : nothing}
-            <button class="gefahr" @click=${() => confirm('Antrag ablehnen? Die Bankdaten werden gelöscht.') && this.act(() => api.post(`/intern/antraege/${a.id}/ablehnen`, { notiz: this.note }), 'Abgelehnt.')}>Ablehnen</button>
+            <button class="danger" @click=${() => confirm('Antrag ablehnen? Die Bankdaten werden gelöscht.') && this.act(() => api.post(`/intern/antraege/${a.id}/ablehnen`, { notiz: this.note }), 'Abgelehnt.')}>Ablehnen</button>
             <button @click=${() => confirm('Antrag als zurückgezogen schließen? Die Bankdaten werden gelöscht.') && this.act(() => api.post(`/intern/antraege/${a.id}/zurueckziehen`, { notiz: this.note }), 'Geschlossen.')}>Zurückgezogen</button>
           </p>
-          <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.admit() }}>
+          <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.admit() }}>
             <fv-feld label="Eintritt am" type="date" required .value=${this.joined} .error=${this.fe('eintritt_am')} @input=${(e: Event) => (this.joined = val(e))}></fv-feld>
-            <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Aufnehmen</button></p>
+            <p class="buttons"><button class="primary" ?disabled=${this.busy}>Aufnehmen</button></p>
           </form>`
         : nothing}`
   }
@@ -154,7 +154,7 @@ class MvAntrag extends Page {
   }
 }
 
-class MvMitglieder extends Page {
+class MvMembers extends Page {
   rows: MemberRow[] = []
   total = 0
   q = { suche: searchParam('suche'), status: '', sortierung: 'nachname' }
@@ -173,7 +173,7 @@ class MvMitglieder extends Page {
     }
     return html`<h1>Mitglieder</h1>
       <p class="no-print"><a href="/intern/mitglieder/neu">Papierantrag erfassen</a> · <a href="/intern/ehemalige">Ehemalige</a></p>
-      <form class="zeile no-print" @submit=${(e: Event) => e.preventDefault()}>
+      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
         <fv-feld label="Suche" type="search" hint="Name, Nummer, E-Mail oder Ort" .value=${this.q.suche} @change=${set('suche')}></fv-feld>
         <fv-auswahl label="Status" .value=${this.q.status} .options=${[{ value: '', label: 'alle' }, { value: 'aktiv', label: 'aktiv' }, { value: 'gekuendigt', label: 'gekündigt' }]} @change=${set('status')}></fv-auswahl>
       </form>
@@ -186,10 +186,10 @@ class MvMitglieder extends Page {
         { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am) },
         { key: 'status', label: 'Status', value: (m: MemberRow) => `${label(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}` },
       ] as Column<MemberRow>[]} .rows=${this.rows}></fv-tabelle>
-      <p class="knoepfe no-print">
+      <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="knopf" download href=${`/api/v1/intern/export/mitglieder.xlsx${query(this.q)}`}>Export (.xlsx)</a>
-        ${canBank() ? html`<a class="knopf" download href=${`/api/v1/intern/export/mitglieder.xlsx${query({ ...this.q, bank: '1' })}`}>Export mit Bankdaten</a>` : nothing}
+        <a class="button" download href=${`/api/v1/intern/export/mitglieder.xlsx${query(this.q)}`}>Export (.xlsx)</a>
+        ${canBank() ? html`<a class="button" download href=${`/api/v1/intern/export/mitglieder.xlsx${query({ ...this.q, bank: '1' })}`}>Export mit Bankdaten</a>` : nothing}
       </p>`
   }
 }
@@ -221,7 +221,7 @@ interface MemberFile {
   kuendigungen: Cancellation[] | null
 }
 
-class MvAkte extends Page {
+class MvRecord extends Page {
   static properties = { mid: {} }
   declare mid: string
   d: MemberFile | null = null
@@ -238,7 +238,7 @@ class MvAkte extends Page {
     const m = d.mitglied
     return html`<h1>${m.vorname} ${m.nachname} <small>(${m.mitgliedsnummer})</small></h1>
       <p><a href="/intern/mitglieder">Alle Mitglieder</a> · Status: <strong>${label(m.status)}</strong>${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}</p>
-      <dl class="angaben">
+      <dl class="details">
         <dt>Anschrift</dt><dd>${m.strasse}, ${m.plz} ${m.ort}</dd>
         <dt>Kontakt</dt><dd>${m.email}${m.telefon ? `, ${m.telefon}` : ''}</dd>
         <dt>Eintritt</dt><dd>${day(m.eintritt_am)}</dd>
@@ -247,7 +247,7 @@ class MvAkte extends Page {
         <dt>Mandat</dt><dd>${d.mandat ? html`${d.mandat.mandatsreferenz}, erteilt ${instant(d.mandat.erteilt_am)}${d.mandat.kontoinhaber ? html`<br />${d.mandat.kontoinhaber}, IBAN endet auf ${d.mandat.iban_ende}` : nothing}` : 'kein aktives Mandat'}</dd>
       </dl>
       ${m.status === 'gekuendigt' && m.austritt_am && m.austritt_am >= today()
-        ? html`<p class="knoepfe"><button @click=${() => confirm('Kündigung zurücknehmen?') && this.act(() => api.post(`/intern/mitglieder/${m.id}/kuendigung-zuruecknehmen`), 'Kündigung zurückgenommen.')}>Kündigung zurücknehmen</button></p>`
+        ? html`<p class="buttons"><button @click=${() => confirm('Kündigung zurücknehmen?') && this.act(() => api.post(`/intern/mitglieder/${m.id}/kuendigung-zuruecknehmen`), 'Kündigung zurückgenommen.')}>Kündigung zurücknehmen</button></p>`
         : nothing}
       ${canBank() ? html`<mv-bank .mid=${m.id} @saved=${() => this.reload()}></mv-bank>` : nothing}
       <details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = { ...m, telefon: m.telefon ?? '', notiz: d.notiz }; this.requestUpdate() } }}>
@@ -257,7 +257,7 @@ class MvAkte extends Page {
               <mv-person .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></mv-person>
               <fv-feld label="Eintritt am" type="date" .value=${this.edit.eintritt_am} @input=${(e: Event) => (this.edit!.eintritt_am = val(e))}></fv-feld>
               <fv-feld label="Notiz" type="textarea" .value=${this.edit.notiz} @input=${(e: Event) => (this.edit!.notiz = val(e))}></fv-feld>
-              <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Speichern</button></p></form>`
+              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
           : nothing}
       </details>
       <details class="no-print" @toggle=${() => { if (!this.family) { this.family = structuredClone(d.angehoerige); this.requestUpdate() } }}>
@@ -265,7 +265,7 @@ class MvAkte extends Page {
         ${this.family
           ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.put(`/intern/mitglieder/${m.id}/angehoerige`, this.family), 'Angehörige gespeichert.') }}>
               <mv-familie .data=${this.family} .errors=${this.actionError?.fields ?? {}}></mv-familie>
-              <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Speichern</button></p></form>`
+              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
           : nothing}
       </details>
       ${d.kuendigungen?.length
@@ -291,18 +291,18 @@ class MvBank extends Page {
   view() {
     return html`<h2>Bankdaten</h2>
       ${this.full
-        ? html`<dl class="angaben"><dt>Mandatsreferenz</dt><dd>${this.full.mandatsreferenz}</dd><dt>Kontoinhaber</dt><dd>${this.full.kontoinhaber}</dd><dt>IBAN</dt><dd>${this.full.iban}</dd></dl>
+        ? html`<dl class="details"><dt>Mandatsreferenz</dt><dd>${this.full.mandatsreferenz}</dd><dt>Kontoinhaber</dt><dd>${this.full.kontoinhaber}</dd><dt>IBAN</dt><dd>${this.full.iban}</dd></dl>
             <p><button type="button" @click=${() => { this.full = null; this.requestUpdate() }}>IBAN ausblenden</button></p>`
         : html`<p><button type="button" ?disabled=${this.busy} @click=${() => this.act(async () => { this.full = await api.get(`/intern/mitglieder/${this.mid}/mandat`) }, '', false)}>Vollständige IBAN anzeigen</button>
-            <span class="hinweis">Der Abruf wird protokolliert.</span></p>`}
+            <span class="hint">Der Abruf wird protokolliert.</span></p>`}
       <details @toggle=${(e: Event) => (this.open = (e.target as HTMLDetailsElement).open)}>
         <summary>Neues Mandat erfassen</summary>
         <form @submit=${(e: Event) => { e.preventDefault(); void this.replace() }}>
-          <p class="hinweis">Das bisherige Mandat wird beendet. Es entsteht eine neue Mandatsreferenz.</p>
+          <p class="hint">Das bisherige Mandat wird beendet. Es entsteht eine neue Mandatsreferenz.</p>
           <fv-feld label="Kontoinhaber" required .value=${this.form.kontoinhaber} .error=${this.fe('kontoinhaber')} @input=${(e: Event) => (this.form.kontoinhaber = val(e))}></fv-feld>
           <fv-feld label="IBAN" required .value=${this.form.iban} .error=${this.fe('iban')} @input=${(e: Event) => (this.form.iban = val(e))}></fv-feld>
-          <p class="hinweis">${this.version === null ? 'Die Fassung des Mandatstexts ist gerade nicht abrufbar. Bitte Seite neu laden.' : `Gespeichert wird die Fassung ${this.version} des Mandatstexts.`}</p>
-          <p class="knoepfe"><button class="primaer" ?disabled=${this.busy || this.version === null}>Mandat speichern</button></p>
+          <p class="hint">${this.version === null ? 'Die Fassung des Mandatstexts ist gerade nicht abrufbar. Bitte Seite neu laden.' : `Gespeichert wird die Fassung ${this.version} des Mandatstexts.`}</p>
+          <p class="buttons"><button class="primary" ?disabled=${this.busy || this.version === null}>Mandat speichern</button></p>
         </form>
       </details>`
   }
@@ -321,7 +321,7 @@ class MvBank extends Page {
   }
 }
 
-class MvMitgliedNeu extends Page {
+class MvMemberNew extends Page {
   person: Person = emptyPerson()
   family: Relative[] = []
   joined = today()
@@ -345,9 +345,9 @@ class MvMitgliedNeu extends Page {
           ? html`<fieldset><legend>Mandat (freiwillig)</legend>
               <fv-feld label="Kontoinhaber" .value=${this.bank.kontoinhaber} .error=${this.fe('bank.kontoinhaber') || this.fe('kontoinhaber')} @input=${(e: Event) => (this.bank.kontoinhaber = val(e))}></fv-feld>
               <fv-feld label="IBAN" .value=${this.bank.iban} .error=${this.fe('bank.iban') || this.fe('iban')} @input=${(e: Event) => (this.bank.iban = val(e))}></fv-feld></fieldset>`
-          : html`<p class="hinweis">Bankdaten erfasst nur, wer die Rolle für Mandate hat.</p>`}
+          : html`<p class="hint">Bankdaten erfasst nur, wer die Rolle für Mandate hat.</p>`}
         <fv-feld label="Notiz" type="textarea" .value=${this.note} @input=${(e: Event) => (this.note = val(e))}></fv-feld>
-        <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Mitglied anlegen</button></p>
+        <p class="buttons"><button class="primary" ?disabled=${this.busy}>Mitglied anlegen</button></p>
       </form>`
   }
   private async save() {
@@ -365,7 +365,7 @@ class MvMitgliedNeu extends Page {
   }
 }
 
-class MvKuendigungen extends Page {
+class MvCancellations extends Page {
   rows: Cancellation[] = []
   status = 'offen'
   async load() {
@@ -375,7 +375,7 @@ class MvKuendigungen extends Page {
   view() {
     return html`<h1>Kündigungen</h1>
       <p class="no-print"><a href="/intern/kuendigungen/neu">Papierkündigung erfassen</a></p>
-      <form class="zeile no-print" @submit=${(e: Event) => e.preventDefault()}>
+      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
         <fv-auswahl label="Status" .value=${this.status} @change=${(e: Event) => { this.status = val(e); void this.reload() }}
           .options=${[{ value: 'offen', label: 'offen' }, { value: '', label: 'alle' }, ...['eingegangen', 'zugeordnet', 'bestaetigt', 'zurueckgewiesen'].map((s) => ({ value: s, label: label(s) }))]}></fv-auswahl>
       </form>
@@ -389,7 +389,7 @@ class MvKuendigungen extends Page {
 }
 
 /** mv-kuendigung-pruefen: assign to a member, then confirm with the effective date or refuse. */
-class MvKuendigungPruefen extends Page {
+class MvCancellationReview extends Page {
   static properties = { cid: {} }
   declare cid: string
   c: Cancellation | null = null
@@ -409,7 +409,7 @@ class MvKuendigungPruefen extends Page {
     const open = c.status === 'eingegangen' || c.status === 'zugeordnet'
     return html`<h1>Kündigung ${c.vorname} ${c.nachname}</h1>
       <p><a href="/intern/kuendigungen">Alle Kündigungen</a> · Status: <strong>${label(c.status)}</strong> · Eingang ${instant(c.eingang)} (${c.quelle})</p>
-      <dl class="angaben"><dt>Anschrift</dt><dd>${c.anschrift}</dd><dt>E-Mail</dt><dd>${c.email}</dd>
+      <dl class="details"><dt>Anschrift</dt><dd>${c.anschrift}</dd><dt>E-Mail</dt><dd>${c.email}</dd>
         ${c.mitgliedsnummer_angabe ? html`<dt>Angegebene Nummer</dt><dd>${c.mitgliedsnummer_angabe}</dd>` : nothing}
         <dt>Gewünschtes Ende</dt><dd>${c.ende_wunsch ? day(c.ende_wunsch) : 'keine Angabe'}</dd>
         ${c.mitglied ? html`<dt>Mitglied</dt><dd><a href=${`/intern/mitglieder/${c.mitglied}`}>Zur Akte</a></dd>` : nothing}
@@ -418,25 +418,25 @@ class MvKuendigungPruefen extends Page {
       ${open
         ? html`<h2>1. Mitglied zuordnen</h2>
           ${c.vorschlaege?.length ? nothing : html`<p>Kein passendes Mitglied gefunden. Bitte die Mitglieds-ID aus der Akte eintragen.</p>`}
-          <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/kuendigungen/${c.id}/zuordnen`, { mitglied: this.member }), 'Zugeordnet.') }}>
+          <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/kuendigungen/${c.id}/zuordnen`, { mitglied: this.member }), 'Zugeordnet.') }}>
             ${c.vorschlaege?.length
               ? html`<fv-auswahl label="Vorschlag" .value=${this.member} @change=${(e: Event) => (this.member = val(e))}
                   .options=${c.vorschlaege.map((d) => ({ value: d.id, label: `${d.name}${d.mitgliedsnummer ? ` (${d.mitgliedsnummer})` : ''}` }))}></fv-auswahl>`
               : html`<fv-feld label="Mitglieds-ID" .value=${this.member} @input=${(e: Event) => (this.member = val(e))}></fv-feld>`}
-            <p class="knoepfe"><button ?disabled=${this.busy || !this.member}>Zuordnen</button></p>
+            <p class="buttons"><button ?disabled=${this.busy || !this.member}>Zuordnen</button></p>
           </form>
           <h2>2. Bestätigen oder zurückweisen</h2>
-          <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/kuendigungen/${c.id}/bestaetigen`, { wirksam_zum: this.effective }), 'Bestätigt. Die Bestätigung geht per E-Mail raus.') }}>
+          <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/kuendigungen/${c.id}/bestaetigen`, { wirksam_zum: this.effective }), 'Bestätigt. Die Bestätigung geht per E-Mail raus.') }}>
             <fv-feld label="Wirksam zum" type="date" required hint=${`Vorschlag laut Satzung: ${day(c.ende_vorschlag)}`} .value=${this.effective} .error=${this.fe('wirksam_zum')} @input=${(e: Event) => (this.effective = val(e))}></fv-feld>
-            <p class="knoepfe"><button class="primaer" ?disabled=${this.busy || c.status !== 'zugeordnet'}>Bestätigen</button></p>
+            <p class="buttons"><button class="primary" ?disabled=${this.busy || c.status !== 'zugeordnet'}>Bestätigen</button></p>
           </form>
           <fv-feld label="Grund für Zurückweisung" type="textarea" .value=${this.note} @input=${(e: Event) => (this.note = val(e))}></fv-feld>
-          <p class="knoepfe"><button class="gefahr" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/intern/kuendigungen/${c.id}/zurueckweisen`, { notiz: this.note }), 'Zurückgewiesen.')}>Zurückweisen</button></p>`
+          <p class="buttons"><button class="danger" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/intern/kuendigungen/${c.id}/zurueckweisen`, { notiz: this.note }), 'Zurückgewiesen.')}>Zurückweisen</button></p>`
         : nothing}`
   }
 }
 
-class MvKuendigungNeu extends Page {
+class MvCancellationNew extends Page {
   f = { vorname: '', nachname: '', anschrift: '', email: '', mitgliedsnummer: '', ende_wunsch: '' }
   key = requestKey()
   async load() {}
@@ -447,7 +447,7 @@ class MvKuendigungNeu extends Page {
     const inp = (k: keyof typeof this.f) => (e: Event) => (this.f[k] = val(e))
     return html`<h1>Papierkündigung erfassen</h1>
       <form @submit=${(e: Event) => { e.preventDefault(); void this.save() }} novalidate>
-        <div class="zeile">
+        <div class="row">
           <fv-feld label="Vorname" required .error=${this.fe('vorname')} @input=${inp('vorname')}></fv-feld>
           <fv-feld label="Nachname" required .error=${this.fe('nachname')} @input=${inp('nachname')}></fv-feld>
         </div>
@@ -455,7 +455,7 @@ class MvKuendigungNeu extends Page {
         <fv-feld label="E-Mail (falls vorhanden)" type="email" .error=${this.fe('email')} @input=${inp('email')}></fv-feld>
         <fv-feld label="Mitgliedsnummer" @input=${inp('mitgliedsnummer')}></fv-feld>
         <fv-feld label="Gewünschtes Ende" type="date" .error=${this.fe('ende_wunsch')} @input=${inp('ende_wunsch')}></fv-feld>
-        <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Erfassen</button></p>
+        <p class="buttons"><button class="primary" ?disabled=${this.busy}>Erfassen</button></p>
       </form>`
   }
   private async save() {
@@ -476,20 +476,20 @@ interface FormerRow {
   austritt_am: string
 }
 
-class MvEhemalige extends Page {
+class MvFormerMembers extends Page {
   rows: FormerRow[] = []
-  suche = ''
+  search = ''
   async load() {
-    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/intern/ehemalige${query({ suche: this.suche, sortierung: '-austritt_am' })}`)).eintraege
+    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/intern/ehemalige${query({ suche: this.search, sortierung: '-austritt_am' })}`)).eintraege
   }
   hasData() {
     return true
   }
   view() {
     return html`<h1>Ehemalige Mitglieder</h1>
-      <p class="hinweis">Nur Name, Nummer und Zeitraum bleiben für die Aufbewahrungsfrist erhalten.</p>
-      <form class="zeile no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Suche" type="search" .value=${this.suche} @change=${(e: Event) => { this.suche = val(e); void this.reload() }}></fv-feld>
+      <p class="hint">Nur Name, Nummer und Zeitraum bleiben für die Aufbewahrungsfrist erhalten.</p>
+      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
+        <fv-feld label="Suche" type="search" .value=${this.search} @change=${(e: Event) => { this.search = val(e); void this.reload() }}></fv-feld>
       </form>
       <fv-tabelle empty="Keine Einträge." .columns=${[
         { key: 'mitgliedsnummer', label: 'Nr.' },
@@ -497,18 +497,18 @@ class MvEhemalige extends Page {
         { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am) },
         { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am) },
       ] as Column<FormerRow>[]} .rows=${this.rows}></fv-tabelle>
-      <p class="knoepfe no-print"><a class="knopf" download href=${`/api/v1/intern/export/ehemalige.xlsx${query({ suche: this.suche })}`}>Export (.xlsx)</a></p>`
+      <p class="buttons no-print"><a class="button" download href=${`/api/v1/intern/export/ehemalige.xlsx${query({ suche: this.search })}`}>Export (.xlsx)</a></p>`
   }
 }
 
 for (const [n, c] of [
-  ['mv-uebersicht', MvUebersicht], ['mv-antraege', MvAntraege], ['mv-antrag', MvAntrag], ['mv-mitglieder', MvMitglieder],
-  ['mv-akte', MvAkte], ['mv-bank', MvBank], ['mv-mitglied-neu', MvMitgliedNeu], ['mv-kuendigungen', MvKuendigungen],
-  ['mv-kuendigung-pruefen', MvKuendigungPruefen], ['mv-kuendigung-neu', MvKuendigungNeu], ['mv-ehemalige', MvEhemalige],
+  ['mv-uebersicht', MvOverview], ['mv-antraege', MvApplications], ['mv-antrag', MvApplication], ['mv-mitglieder', MvMembers],
+  ['mv-akte', MvRecord], ['mv-bank', MvBank], ['mv-mitglied-neu', MvMemberNew], ['mv-kuendigungen', MvCancellations],
+  ['mv-kuendigung-pruefen', MvCancellationReview], ['mv-kuendigung-neu', MvCancellationNew], ['mv-ehemalige', MvFormerMembers],
 ] as const)
   customElements.define(n, c)
 defineOps()
-FvTexte.labels = { privacy: 'Datenschutzhinweise', mandate: 'Mandatstext', application_notice: 'Hinweis Beitrittsformular', cancellation_notice: 'Hinweis Kündigungsformular' }
+FvTexts.labels = { privacy: 'Datenschutzhinweise', mandate: 'Mandatstext', application_notice: 'Hinweis Beitrittsformular', cancellation_notice: 'Hinweis Kündigungsformular' }
 
 void startIntern(
   'Mitglieder intern',

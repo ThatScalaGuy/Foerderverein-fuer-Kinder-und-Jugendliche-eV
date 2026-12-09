@@ -13,14 +13,14 @@ let seq = 0
 const nextId = () => `fv-${++seq}`
 
 /** fv-seite: page frame with title, navigation and content. */
-export class FvSeite extends LitElement {
-  static properties = { titel: {}, dienst: {} }
-  declare titel: string
-  declare dienst: string
+export class FvLayout extends LitElement {
+  static properties = { heading: {}, service: {} }
+  declare heading: string
+  declare service: string
   static styles = css`
     :host { display: block; min-height: 100vh; }
     header { background: var(--fv-primary, #1d5c63); color: #fff; padding: 0.6rem 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; }
-    header .dienst { font-weight: 600; }
+    header .service { font-weight: 600; }
     nav { flex: 1; }
     main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
     footer { max-width: 60rem; margin: 2rem auto 1rem; padding: 0 1rem; color: #555; font-size: 0.85rem; }
@@ -28,22 +28,22 @@ export class FvSeite extends LitElement {
   `
   constructor() {
     super()
-    this.titel = ''
-    this.dienst = 'Förderverein'
+    this.heading = ''
+    this.service = 'Förderverein'
   }
   render() {
     return html`<header>
-        <span class="dienst">${this.dienst}</span>
+        <span class="service">${this.service}</span>
         <nav><slot name="nav"></slot></nav>
-        <slot name="konto"></slot>
+        <slot name="account"></slot>
       </header>
       <main><slot></slot></main>
-      <footer><slot name="fuss"></slot></footer>`
+      <footer><slot name="footer"></slot></footer>`
   }
 }
 
 /** fv-feld: labelled native input with hint and error below. Listen to the native "input" event. */
-export class FvFeld extends LightElement {
+export class FvField extends LightElement {
   static properties = {
     label: {}, name: {}, type: {}, value: {}, error: {}, hint: {}, required: { type: Boolean },
     maxlength: { type: Number }, autocomplete: {}, min: {}, max: {}, disabled: { type: Boolean },
@@ -79,10 +79,10 @@ export class FvFeld extends LightElement {
         : html`<input id=${this.uid} name=${this.name} type=${this.type} .value=${this.value ?? ''} ?required=${this.required} ?disabled=${this.disabled}
             maxlength=${this.maxlength || nothing} autocomplete=${this.autocomplete || nothing} min=${this.min || nothing} max=${this.max || nothing}
             aria-invalid=${this.error ? 'true' : 'false'} aria-describedby=${desc} />`
-    return html`<div class="feld ${this.error ? 'hat-fehler' : ''}">
+    return html`<div class="field ${this.error ? 'has-error' : ''}">
       <label for=${this.uid}>${this.label}${this.required ? html`<span aria-hidden="true"> *</span>` : nothing}</label>
       ${input}
-      <p id=${desc} class=${this.error ? 'fehlertext' : 'hinweis'}>${this.error || this.hint}</p>
+      <p id=${desc} class=${this.error ? 'error-text' : 'hint'}>${this.error || this.hint}</p>
     </div>`
   }
 }
@@ -94,7 +94,7 @@ export interface Option {
 }
 
 /** fv-auswahl: labelled select. Listen to the native "change" event. */
-export class FvAuswahl extends LightElement {
+export class FvSelect extends LightElement {
   static properties = { label: {}, name: {}, value: {}, options: { attribute: false }, error: {}, required: { type: Boolean } }
   declare label: string
   declare name: string
@@ -111,18 +111,18 @@ export class FvAuswahl extends LightElement {
     this.required = false
   }
   render() {
-    return html`<div class="feld ${this.error ? 'hat-fehler' : ''}">
+    return html`<div class="field ${this.error ? 'has-error' : ''}">
       <label for=${this.uid}>${this.label}${this.required ? html`<span aria-hidden="true"> *</span>` : nothing}</label>
       <select id=${this.uid} name=${this.name} ?required=${this.required} aria-invalid=${this.error ? 'true' : 'false'}>
         ${this.options.map((o) => html`<option value=${o.value} ?selected=${o.value === this.value} ?disabled=${!!o.disabled}>${o.label}</option>`)}
       </select>
-      <p class="fehlertext">${this.error}</p>
+      <p class="error-text">${this.error}</p>
     </div>`
   }
 }
 
 /** fv-schritte: shows the steps of a form and marks the current one. */
-export class FvSchritte extends LightElement {
+export class FvSteps extends LightElement {
   static properties = { steps: { attribute: false }, current: { type: Number } }
   declare steps: string[]
   declare current: number
@@ -132,18 +132,18 @@ export class FvSchritte extends LightElement {
     this.current = 0
   }
   render() {
-    return html`<ol class="schritte">
+    return html`<ol class="steps">
       ${this.steps.map(
-        (s, i) => html`<li class=${i < this.current ? 'erledigt' : i === this.current ? 'aktiv' : ''} aria-current=${i === this.current ? 'step' : 'false'}>${s}</li>`,
+        (s, i) => html`<li class=${i < this.current ? 'done' : i === this.current ? 'active' : ''} aria-current=${i === this.current ? 'step' : 'false'}>${s}</li>`,
       )}
     </ol>`
   }
 }
 
 /** fv-meldung: notice box. art = info, erfolg, fehler. Content are the children. */
-export class FvMeldung extends HTMLElement {
+export class FvNotice extends HTMLElement {
   connectedCallback() {
-    this.setAttribute('role', this.getAttribute('art') === 'fehler' ? 'alert' : 'status')
+    this.setAttribute('role', this.getAttribute('kind') === 'fehler' ? 'alert' : 'status')
   }
 }
 
@@ -156,7 +156,7 @@ export interface Column<T> {
 }
 
 /** fv-tabelle: table with click-to-sort headers and an optional text filter. */
-export class FvTabelle<T extends object = Record<string, unknown>> extends LightElement {
+export class FvTable<T extends object = Record<string, unknown>> extends LightElement {
   static properties = { columns: { attribute: false }, rows: { attribute: false }, filter: { type: Boolean }, empty: {}, sortKey: { state: true }, desc: { state: true }, text: { state: true } }
   declare columns: Column<T>[]
   declare rows: T[]
@@ -194,9 +194,9 @@ export class FvTabelle<T extends object = Record<string, unknown>> extends Light
       })
     }
     return html`${this.filter
-        ? html`<div class="feld tabellenfilter no-print"><label>Filter <input type="search" .value=${this.text} @input=${(e: Event) => (this.text = (e.target as HTMLInputElement).value)} /></label></div>`
+        ? html`<div class="field table-filter no-print"><label>Filter <input type="search" .value=${this.text} @input=${(e: Event) => (this.text = (e.target as HTMLInputElement).value)} /></label></div>`
         : nothing}
-      <div class="tabelle-rahmen">
+      <div class="table-frame">
         <table>
           <thead>
             <tr>
@@ -204,7 +204,7 @@ export class FvTabelle<T extends object = Record<string, unknown>> extends Light
                 c.sort === false
                   ? html`<th scope="col">${c.label}</th>`
                   : html`<th scope="col" aria-sort=${this.sortKey === c.key ? (this.desc ? 'descending' : 'ascending') : 'none'}>
-                      <button type="button" class="sortieren" @click=${() => this.sortBy(c.key)}>${c.label}${this.sortKey === c.key ? (this.desc ? ' ▼' : ' ▲') : ''}</button>
+                      <button type="button" class="sort" @click=${() => this.sortBy(c.key)}>${c.label}${this.sortKey === c.key ? (this.desc ? ' ▼' : ' ▲') : ''}</button>
                     </th>`,
               )}
             </tr>
@@ -228,8 +228,8 @@ export class FvTabelle<T extends object = Record<string, unknown>> extends Light
 
 /** fv-dialog: modal dialog around the native <dialog>. Call show() and close(). */
 export class FvDialog extends LitElement {
-  static properties = { titel: {} }
-  declare titel: string
+  static properties = { heading: {} }
+  declare heading: string
   static styles = css`
     dialog { border: 1px solid #888; border-radius: 0.5rem; max-width: min(36rem, 95vw); padding: 1rem 1.25rem; }
     dialog::backdrop { background: rgb(0 0 0 / 0.4); }
@@ -237,7 +237,7 @@ export class FvDialog extends LitElement {
   `
   constructor() {
     super()
-    this.titel = ''
+    this.heading = ''
   }
   show() {
     this.renderRoot.querySelector('dialog')?.showModal()
@@ -246,14 +246,14 @@ export class FvDialog extends LitElement {
     this.renderRoot.querySelector('dialog')?.close()
   }
   render() {
-    return html`<dialog aria-label=${this.titel}><h2>${this.titel}</h2><slot></slot></dialog>`
+    return html`<dialog aria-label=${this.heading}><h2>${this.heading}</h2><slot></slot></dialog>`
   }
 }
 
 export function define() {
   const els: [string, CustomElementConstructor][] = [
-    ['fv-seite', FvSeite], ['fv-feld', FvFeld], ['fv-auswahl', FvAuswahl], ['fv-schritte', FvSchritte],
-    ['fv-meldung', FvMeldung], ['fv-tabelle', FvTabelle], ['fv-dialog', FvDialog],
+    ['fv-seite', FvLayout], ['fv-feld', FvField], ['fv-auswahl', FvSelect], ['fv-schritte', FvSteps],
+    ['fv-meldung', FvNotice], ['fv-tabelle', FvTable], ['fv-dialog', FvDialog],
   ]
   for (const [n, c] of els) if (!customElements.get(n)) customElements.define(n, c)
 }

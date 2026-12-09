@@ -296,7 +296,7 @@ type Participant struct {
 }
 
 // DayList returns the booked children of a day, sorted by end time, then name.
-// Ansicht, Ausdruck und Export use this function.
+// The view, the printout and the export use this function.
 func DayList(app core.App, dayID string, withWaitlist bool) ([]Participant, error) {
 	statuses := "('booked')"
 	if withWaitlist {

@@ -56,15 +56,15 @@ func setupOn(t *testing.T, env *testutil.Env, capacity ...int) *fixture {
 }
 
 func booking(key, child string, days []string, end string) map[string]any {
-	var tage []map[string]string
+	var choices []map[string]string
 	for _, d := range days {
-		tage = append(tage, map[string]string{"tag": d, "ende": end})
+		choices = append(choices, map[string]string{"tag": d, "ende": end})
 	}
 	return map[string]any{
 		"vorgang":  key,
 		"kind":     map[string]string{"vorname": child, "nachname": "Beispiel", "klasse": "2b"},
 		"kontakte": []map[string]string{{"name": "Erika Beispiel", "telefon": "0151 0000000", "email": "erika@example.org"}},
-		"tage":     tage, "bemerkung": "", "datenschutz_fassung": 0,
+		"tage":     choices, "bemerkung": "", "datenschutz_fassung": 0,
 	}
 }
 

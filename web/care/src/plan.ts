@@ -13,30 +13,30 @@ export const meals: [string, string][] = [
 export const mealLabel = (m: string) => meals.find(([k]) => k === m)?.[1] ?? m
 
 /** bt-wochenplan: per weekday care with end time and, on meal days, the meal. Edits the plan in place. */
-export class BtWochenplan extends LightElement {
-  static properties = { plan: { attribute: false }, zeiten: { attribute: false }, essenstage: { attribute: false }, errors: { attribute: false } }
+export class BtWeekPlan extends LightElement {
+  static properties = { plan: { attribute: false }, endTimes: { attribute: false }, mealDays: { attribute: false }, errors: { attribute: false } }
   declare plan: Plan
-  declare zeiten: Record<string, string[]>
-  declare essenstage: string[]
+  declare endTimes: Record<string, string[]>
+  declare mealDays: string[]
   declare errors: Record<string, string>
   constructor() {
     super()
     this.errors = {}
-    this.zeiten = {}
-    this.essenstage = []
+    this.endTimes = {}
+    this.mealDays = []
   }
   private set(wd: string, ende: string, essen: string) {
     if (!ende) delete this.plan[wd]
-    else this.plan[wd] = { ende, essen: this.essenstage.includes(wd) ? essen || '' : 'kein' }
+    else this.plan[wd] = { ende, essen: this.mealDays.includes(wd) ? essen || '' : 'kein' }
     this.requestUpdate()
   }
   render() {
-    return html`${this.errors['wochenplan'] ? html`<fv-meldung art="fehler">Bitte wählen Sie mindestens einen Tag.</fv-meldung>` : nothing}
+    return html`${this.errors['wochenplan'] ? html`<fv-meldung kind="fehler">Bitte wählen Sie mindestens einen Tag.</fv-meldung>` : nothing}
       ${weekdays.map(([wd, name]) => {
-        const times = this.zeiten[wd] ?? []
+        const times = this.endTimes[wd] ?? []
         if (times.length === 0) return nothing
         const d = this.plan[wd]
-        const mealDay = this.essenstage.includes(wd)
+        const mealDay = this.mealDays.includes(wd)
         return html`<fieldset>
           <legend>${name}</legend>
           <fv-auswahl label="Betreuung bis" .value=${d?.ende ?? ''} .error=${fieldText(this.errors[`wochenplan.${wd}.ende`])}
@@ -47,7 +47,7 @@ export class BtWochenplan extends LightElement {
                 .options=${[{ value: '', label: 'Bitte wählen' }, ...meals.map(([v, l]) => ({ value: v, label: l }))]}
                 @change=${(e: Event) => this.set(wd, d.ende, (e.target as HTMLSelectElement).value)}></fv-auswahl>`
             : d
-              ? html`<p class="hinweis">An diesem Tag gibt es kein Mittagessen.</p>`
+              ? html`<p class="hint">An diesem Tag gibt es kein Mittagessen.</p>`
               : nothing}
         </fieldset>`
       })}`
@@ -71,7 +71,7 @@ export interface Day {
 }
 
 /** bt-tageswahl: shows free places, locks full days unless the waitlist is on. Edits choice (day id → end) in place. */
-export class BtTageswahl extends LightElement {
+export class BtDayChoice extends LightElement {
   static properties = { days: { attribute: false }, choice: { attribute: false }, waitlist: { type: Boolean }, errors: { attribute: false } }
   declare days: Day[]
   declare choice: Map<string, string>
@@ -91,7 +91,7 @@ export class BtTageswahl extends LightElement {
         const full = d.frei <= 0
         const on = this.choice.has(d.id)
         const locked = full && !this.waitlist && !on
-        return html`<div class="tag ${full ? 'voll' : ''}">
+        return html`<div class="tag ${full ? 'full' : ''}">
           <label class="check"><input type="checkbox" .checked=${on} ?disabled=${locked}
             @change=${(e: Event) => {
               if ((e.target as HTMLInputElement).checked) this.choice.set(d.id, d.zeiten[0] ?? '')
@@ -106,9 +106,9 @@ export class BtTageswahl extends LightElement {
             : nothing}
         </div>`
       })}
-      ${this.errors['tage'] ? html`<p class="fehlertext">${fieldText(this.errors['tage'])}</p>` : nothing}
+      ${this.errors['tage'] ? html`<p class="error-text">${fieldText(this.errors['tage'])}</p>` : nothing}
     </fieldset>`
   }
 }
 
-for (const [n, c] of [['bt-wochenplan', BtWochenplan], ['bt-tageswahl', BtTageswahl]] as const) if (!customElements.get(n)) customElements.define(n, c)
+for (const [n, c] of [['bt-wochenplan', BtWeekPlan], ['bt-tageswahl', BtDayChoice]] as const) if (!customElements.get(n)) customElements.define(n, c)

@@ -33,15 +33,15 @@ abstract class Form extends Page {
     else this.requestUpdate()
   }
   nav(nextLabel = 'Weiter') {
-    return html`<p class="knoepfe">
+    return html`<p class="buttons">
       ${this.step > 0 ? html`<button type="button" @click=${() => this.go(this.step - 1)}>Zurück</button>` : nothing}
-      <button type="submit" class="primaer" ?disabled=${this.sending}>${nextLabel}</button></p>`
+      <button type="submit" class="primary" ?disabled=${this.sending}>${nextLabel}</button></p>`
   }
   privacy(text?: Text) {
     return html`${text?.inhalt ? html`<details><summary>Datenschutzhinweise lesen</summary><pre class="text">${text.inhalt}</pre></details>` : nothing}
       <label class="check"><input type="checkbox" .checked=${this.consent} @change=${(e: Event) => (this.consent = (e.target as HTMLInputElement).checked)} />
         <span>Ich habe die Datenschutzhinweise gelesen.</span></label>
-      ${this.errors['datenschutz'] ? html`<p class="fehlertext">Bitte bestätigen Sie die Datenschutzhinweise.</p>` : nothing}`
+      ${this.errors['datenschutz'] ? html`<p class="error-text">Bitte bestätigen Sie die Datenschutzhinweise.</p>` : nothing}`
   }
   async send(fn: () => Promise<unknown>, order: [string, number][], done: number) {
     this.sending = true
@@ -63,16 +63,16 @@ abstract class Form extends Page {
   }
   errorBox(done: number) {
     if (!this.actionError || this.step >= done || this.actionError.code === 'ungueltig') return nothing
-    return html`<fv-meldung art="fehler">${this.actionError.message}${this.actionError.code === 'stoerung' ? ' Sie können erneut senden: Der Antrag wird nicht doppelt angelegt.' : ''}</fv-meldung>`
+    return html`<fv-meldung kind="fehler">${this.actionError.message}${this.actionError.code === 'stoerung' ? ' Sie können erneut senden: Der Antrag wird nicht doppelt angelegt.' : ''}</fv-meldung>`
   }
   render() {
-    if (this.loading && !this.hasData()) return html`<p class="laden">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung art="fehler">${this.error.message}</fv-meldung>`
+    if (this.loading && !this.hasData()) return html`<p class="loading">Wird geladen …</p>`
+    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
     return this.view()
   }
 }
 
-class MvBeitritt extends Form {
+class MvJoin extends Form {
   texts: { datenschutz: Text; mandat: Text; hinweis: Text } | null = null
   person: Person = emptyPerson()
   family: Relative[] = []
@@ -119,7 +119,7 @@ class MvBeitritt extends Form {
           )
         })} novalidate>
           <h2>Bitte prüfen</h2>
-          <dl class="angaben">
+          <dl class="details">
             <dt>Mitglied</dt><dd>${this.person.vorname} ${this.person.nachname}<br />${this.person.strasse}, ${this.person.plz} ${this.person.ort}<br />${this.person.email}${this.person.telefon ? `, ${this.person.telefon}` : ''}</dd>
             ${this.start ? html`<dt>Beginn</dt><dd>${day(this.start)}</dd>` : nothing}
             ${this.family.map((r) => html`<dt>${roleLabel(r.rolle)}</dt><dd>${r.vorname} ${r.nachname}${r.email ? `, ${r.email}` : ''}</dd>`)}
@@ -129,14 +129,14 @@ class MvBeitritt extends Form {
           ${this.nav('Antrag verbindlich senden')}</form>`
         break
       default:
-        body = html`<div class="ergebnis"><h2>Antrag eingegangen</h2>
+        body = html`<div class="result"><h2>Antrag eingegangen</h2>
           <p>Vielen Dank. Sie erhalten eine Eingangsbestätigung per E-Mail. Der Vorstand prüft den Antrag und meldet sich.</p></div>`
     }
     return html`<h1>Mitglied werden</h1><fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>${this.errorBox(4)}${body}`
   }
 }
 
-class MvKuendigung extends Form {
+class MvCancellation extends Form {
   texts: { datenschutz: Text; hinweis: Text } | null = null
   f = { vorname: '', nachname: '', anschrift: '', email: '', mitgliedsnummer: '', ende_wunsch: '' }
   steps = ['Angaben', 'Prüfen', 'Eingang']
@@ -158,7 +158,7 @@ class MvKuendigung extends Form {
         this.next(e)
       })} novalidate>
         ${t.hinweis?.inhalt ? html`<pre class="text">${t.hinweis.inhalt}</pre>` : nothing}
-        <div class="zeile">
+        <div class="row">
           <fv-feld label="Vorname" required .value=${this.f.vorname} .error=${this.fe2('vorname')} @input=${inp('vorname')}></fv-feld>
           <fv-feld label="Nachname" required .value=${this.f.nachname} .error=${this.fe2('nachname')} @input=${inp('nachname')}></fv-feld>
         </div>
@@ -173,13 +173,13 @@ class MvKuendigung extends Form {
         void this.send(() => api.post('/kuendigungen', { vorgang: this.key, ...this.f }), [['', 0]], 2)
       })} novalidate>
         <h2>Bitte prüfen</h2>
-        <dl class="angaben"><dt>Name</dt><dd>${this.f.vorname} ${this.f.nachname}</dd><dt>Anschrift</dt><dd>${this.f.anschrift}</dd><dt>E-Mail</dt><dd>${this.f.email}</dd>
+        <dl class="details"><dt>Name</dt><dd>${this.f.vorname} ${this.f.nachname}</dd><dt>Anschrift</dt><dd>${this.f.anschrift}</dd><dt>E-Mail</dt><dd>${this.f.email}</dd>
           ${this.f.mitgliedsnummer ? html`<dt>Mitgliedsnummer</dt><dd>${this.f.mitgliedsnummer}</dd>` : nothing}
           <dt>Ende</dt><dd>${this.f.ende_wunsch ? day(this.f.ende_wunsch) : 'laut Satzung'}</dd></dl>
         ${this.privacy(t.datenschutz)}
         ${this.nav('Kündigung senden')}</form>`
     } else {
-      body = html`<div class="ergebnis"><h2>Kündigung eingegangen</h2>
+      body = html`<div class="result"><h2>Kündigung eingegangen</h2>
         <p>Sie erhalten eine Eingangsbestätigung per E-Mail. Die Kündigung wird erst wirksam, wenn der Vorstand sie bestätigt. Darüber informieren wir Sie gesondert.</p></div>`
     }
     return html`<h1>Mitgliedschaft kündigen</h1><fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>${this.errorBox(2)}${body}`
@@ -193,14 +193,14 @@ class MvStart extends Page {
   async load() {}
   view() {
     return html`<h1>Mitgliedschaft im Förderverein</h1>
-      <div class="karten">
-        <div class="karte"><h2>Mitglied werden</h2><p>Antrag mit SEPA-Lastschriftmandat online stellen.</p><a class="knopf primaer" href="/beitritt">Zum Antrag</a></div>
-        <div class="karte"><h2>Kündigen</h2><p>Mitgliedschaft schriftlich kündigen.</p><a class="knopf" href="/kuendigung">Zur Kündigung</a></div>
+      <div class="cards">
+        <div class="card"><h2>Mitglied werden</h2><p>Antrag mit SEPA-Lastschriftmandat online stellen.</p><a class="button primary" href="/beitritt">Zum Antrag</a></div>
+        <div class="card"><h2>Kündigen</h2><p>Mitgliedschaft schriftlich kündigen.</p><a class="button" href="/kuendigung">Zur Kündigung</a></div>
       </div>`
   }
 }
 
-class FvDatenschutz extends Page {
+class FvPrivacy extends Page {
   text: Text | null = null
   async load() {
     this.text = await api.get<Text>('/datenschutz')
@@ -210,7 +210,7 @@ class FvDatenschutz extends Page {
   }
 }
 
-for (const [n, c] of [['mv-start', MvStart], ['mv-beitritt', MvBeitritt], ['mv-kuendigung', MvKuendigung], ['fv-datenschutz', FvDatenschutz]] as const) customElements.define(n, c)
+for (const [n, c] of [['mv-start', MvStart], ['mv-beitritt', MvJoin], ['mv-kuendigung', MvCancellation], ['fv-datenschutz', FvPrivacy]] as const) customElements.define(n, c)
 
 startPublic('Mitgliedschaft · Förderverein', [
   { path: '/', render: () => html`<mv-start></mv-start>` },

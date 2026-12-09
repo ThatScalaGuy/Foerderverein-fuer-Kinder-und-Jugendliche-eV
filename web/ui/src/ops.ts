@@ -44,7 +44,7 @@ interface Entry {
 
 const outboxStatus: Record<string, string> = { open: 'offen', sent: 'zugestellt', failed: 'Fehler, neuer Versuch folgt', abandoned: 'aufgegeben' }
 
-export class FvBetrieb extends Page {
+export class FvOperations extends Page {
   data: Ops | null = null
   failed: Failed[] = []
   log: Entry[] = []
@@ -96,7 +96,7 @@ export class FvBetrieb extends Page {
       ${stamp()}
       <section>
         <h2>Kennzahlen</h2>
-        <dl class="kennzahlen">
+        <dl class="stats">
           ${d.postausgang.map((p) => html`<dt>Postausgang ${outboxStatus[p.status] ?? p.status}</dt><dd>${p.anzahl}</dd>`)}
           <dt>Ältester offener Auftrag</dt><dd>${d.aeltester_offener_auftrag_minuten == null ? 'keiner' : `${d.aeltester_offener_auftrag_minuten} Minuten`}</dd>
           <dt>Letzte Sicherung</dt><dd>${d.letzte_sicherung ? instant(d.letzte_sicherung) : 'keine gefunden'}</dd>
@@ -153,12 +153,12 @@ export class FvBetrieb extends Page {
           <button type="button" ?disabled=${this.log.length < 100} @click=${() => { this.logPage++; void this.reload() }}>Ältere</button>
         </p>
       </section>
-      <fv-dialog id="frist" titel=${`Frist für ${this.edit?.datenart ?? ''}`}>
+      <fv-dialog id="frist" heading=${`Frist für ${this.edit?.datenart ?? ''}`}>
         <form @submit=${(e: Event) => { e.preventDefault(); void this.saveRetention() }}>
           <fv-feld label="Frist in Tagen" type="number" min="0" required .value=${this.form.tage} .error=${this.fe('tage')} @input=${(e: Event) => (this.form.tage = (e.target as HTMLInputElement).value)}></fv-feld>
           <fv-feld label="Beschlossen am" type="date" required .value=${this.form.beschlossen_am} .error=${this.fe('beschlossen_am')} @input=${(e: Event) => (this.form.beschlossen_am = (e.target as HTMLInputElement).value)}></fv-feld>
           <fv-feld label="Beschreibung" .value=${this.form.beschreibung} @input=${(e: Event) => (this.form.beschreibung = (e.target as HTMLInputElement).value)}></fv-feld>
-          <p class="knoepfe"><button type="submit" class="primaer" ?disabled=${this.busy}>Speichern</button>
+          <p class="buttons"><button type="submit" class="primary" ?disabled=${this.busy}>Speichern</button>
             <button type="button" @click=${() => this.querySelector<FvDialog>('#frist')?.close()}>Abbrechen</button></p>
         </form>
       </fv-dialog>`
@@ -173,7 +173,7 @@ interface TextVersion {
   erstellt_von: string
 }
 
-export class FvTexte extends Page {
+export class FvTexts extends Page {
   static labels: Record<string, string> = {}
   data: Record<string, TextVersion[]> = {}
   key = ''
@@ -193,12 +193,12 @@ export class FvTexte extends Page {
     return html`<h1>Texte</h1>
       <p>Jede Änderung wird als neue Fassung veröffentlicht. Formulare speichern die Fassung, die angezeigt wurde.</p>
       <fv-auswahl label="Text" .value=${this.key}
-        .options=${Object.keys(this.data).map((k) => ({ value: k, label: FvTexte.labels[k] ?? k }))}
+        .options=${Object.keys(this.data).map((k) => ({ value: k, label: FvTexts.labels[k] ?? k }))}
         @change=${(e: Event) => { this.key = (e.target as HTMLSelectElement).value; void this.reload() }}></fv-auswahl>
       <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/texte', { schluessel: this.key, inhalt: this.content, gueltig_ab: fromLocalInput(this.from) }), 'Neue Fassung veröffentlicht.') }}>
         <fv-feld label="Inhalt" type="textarea" required .value=${this.content} .error=${this.fe('inhalt')} @input=${(e: Event) => (this.content = (e.target as HTMLTextAreaElement).value)}></fv-feld>
         <fv-feld label="Gültig ab (leer: sofort)" type="datetime-local" .value=${this.from} @input=${(e: Event) => (this.from = (e.target as HTMLInputElement).value)}></fv-feld>
-        <p class="knoepfe"><button type="submit" class="primaer" ?disabled=${this.busy}>Als neue Fassung veröffentlichen</button></p>
+        <p class="buttons"><button type="submit" class="primary" ?disabled=${this.busy}>Als neue Fassung veröffentlichen</button></p>
       </form>
       <h2>Fassungen</h2>
       ${versions.length === 0 ? html`<p>Noch keine Fassung.</p>` : nothing}
@@ -222,14 +222,14 @@ interface Mailing {
 }
 const mailingStatus: Record<string, string> = { draft: 'Entwurf', sending: 'wird versendet', done: 'versendet', cancelled: 'abgebrochen' }
 
-export class FvPostListe extends Page {
+export class FvMailingList extends Page {
   list: Mailing[] = []
   async load() {
     this.list = await api.get<Mailing[]>('/intern/sendungen')
   }
   view() {
     return html`<h1>Rundmails</h1>
-      <p><a class="knopf primaer" href="/intern/post/neu">Neue Rundmail</a></p>
+      <p><a class="button primary" href="/intern/post/neu">Neue Rundmail</a></p>
       <fv-tabelle
         .columns=${[
           { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/intern/post/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
@@ -244,7 +244,7 @@ export class FvPostListe extends Page {
   }
 }
 
-export class FvPostNeu extends Page {
+export class FvMailingNew extends Page {
   groups: { id: string; name: string }[] = []
   subject = ''
   text = ''
@@ -274,7 +274,7 @@ export class FvPostNeu extends Page {
         <p>${this.count == null ? 'Empfänger werden gezählt …' : `Derzeit ${this.count} Empfänger. Die Liste wird beim Senden neu ermittelt.`}</p>
         <fv-feld label="Betreff" required maxlength="200" .value=${this.subject} .error=${this.fe('betreff')} @input=${(e: Event) => (this.subject = (e.target as HTMLInputElement).value)}></fv-feld>
         <fv-feld label="Text" type="textarea" required .value=${this.text} .error=${this.fe('text')} @input=${(e: Event) => (this.text = (e.target as HTMLTextAreaElement).value)}></fv-feld>
-        <p class="knoepfe"><button type="submit" class="primaer" ?disabled=${this.busy}>Entwurf speichern</button></p>
+        <p class="buttons"><button type="submit" class="primary" ?disabled=${this.busy}>Entwurf speichern</button></p>
       </form>`
   }
   private async save() {
@@ -286,7 +286,7 @@ export class FvPostNeu extends Page {
   }
 }
 
-export class FvPostDetail extends Page {
+export class FvMailingDetail extends Page {
   static properties = { ident: {} }
   declare ident: string
   m: Mailing | null = null
@@ -301,7 +301,7 @@ export class FvPostDetail extends Page {
     const draft = m.status === 'draft'
     return html`<h1>${m.betreff}</h1>
       <fv-schritte .steps=${['Verfassen', 'Testversand', 'Senden']} current=${draft ? 1 : 3}></fv-schritte>
-      <dl class="angaben">
+      <dl class="details">
         <dt>Empfänger</dt><dd>${m.zielgruppe_name}</dd>
         <dt>Status</dt><dd>${mailingStatus[m.status] ?? m.status}${m.gesendet_am ? `, ${instant(m.gesendet_am)}` : ''}</dd>
         <dt>Erstellt</dt><dd>${instant(m.erstellt)}, ${m.erstellt_von}</dd>
@@ -309,13 +309,13 @@ export class FvPostDetail extends Page {
       </dl>
       <pre class="text">${m.text}</pre>
       ${draft
-        ? html`<p class="knoepfe">
+        ? html`<p class="buttons">
             <button type="button" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/intern/sendungen/${m.id}/test`), 'Testmail an Ihre Adresse gesendet.')}>Testversand an mich</button>
-            <button type="button" class="primaer" ?disabled=${this.busy} @click=${() => this.querySelector<FvDialog>('#senden')?.show()}>Senden …</button>
+            <button type="button" class="primary" ?disabled=${this.busy} @click=${() => this.querySelector<FvDialog>('#senden')?.show()}>Senden …</button>
           </p>
-          <fv-dialog id="senden" titel="Rundmail senden?">
+          <fv-dialog id="senden" heading="Rundmail senden?">
             <p>Die Empfänger werden jetzt ermittelt. Die Mail geht an jede Adresse genau einmal. Das lässt sich nicht zurücknehmen.</p>
-            <p class="knoepfe"><button type="button" class="primaer" @click=${async () => { this.querySelector<FvDialog>('#senden')?.close(); await this.act(() => api.post(`/intern/sendungen/${m.id}/senden`), 'Die Rundmail wird versendet.') }}>Jetzt senden</button>
+            <p class="buttons"><button type="button" class="primary" @click=${async () => { this.querySelector<FvDialog>('#senden')?.close(); await this.act(() => api.post(`/intern/sendungen/${m.id}/senden`), 'Die Rundmail wird versendet.') }}>Jetzt senden</button>
             <button type="button" @click=${() => this.querySelector<FvDialog>('#senden')?.close()}>Abbrechen</button></p>
           </fv-dialog>`
         : html`<h2>Zustellung</h2>
@@ -329,7 +329,7 @@ export class FvPostDetail extends Page {
 
 /** opsRoutes are the shared internal routes. Mailings only where the service has audiences. */
 export function defineOps() {
-  for (const [n, c] of [['fv-betrieb', FvBetrieb], ['fv-texte', FvTexte], ['fv-post-liste', FvPostListe], ['fv-post-neu', FvPostNeu], ['fv-post-detail', FvPostDetail]] as const)
+  for (const [n, c] of [['fv-betrieb', FvOperations], ['fv-texte', FvTexts], ['fv-post-liste', FvMailingList], ['fv-post-neu', FvMailingNew], ['fv-post-detail', FvMailingDetail]] as const)
     if (!customElements.get(n)) customElements.define(n, c)
 }
 

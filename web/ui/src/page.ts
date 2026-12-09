@@ -70,13 +70,13 @@ export abstract class Page extends LightElement {
   }
 
   messages(): TemplateResult {
-    return html`${this.notice ? html`<fv-meldung art="erfolg">${this.notice}</fv-meldung>` : nothing}
-    ${this.actionError ? html`<fv-meldung art="fehler">${this.actionError.message}${fieldList(this.actionError)}</fv-meldung>` : nothing}`
+    return html`${this.notice ? html`<fv-meldung kind="erfolg">${this.notice}</fv-meldung>` : nothing}
+    ${this.actionError ? html`<fv-meldung kind="fehler">${this.actionError.message}${fieldList(this.actionError)}</fv-meldung>` : nothing}`
   }
 
   render() {
-    if (this.loading && !this.hasData()) return html`<p class="laden">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung art="fehler">${this.error.message}</fv-meldung>`
+    if (this.loading && !this.hasData()) return html`<p class="loading">Wird geladen …</p>`
+    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
     return html`${this.messages()}${this.view()}`
   }
 
@@ -98,7 +98,7 @@ function fieldList(e: ApiError) {
 export function stamp(created?: string): TemplateResult {
   const t = created ? new Date(created) : new Date()
   const s = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' }).format(t)
-  return html`<p class="stand">Stand: ${s}</p>`
+  return html`<p class="as-of">Stand: ${s}</p>`
 }
 
 export interface NavItem {
@@ -108,13 +108,13 @@ export interface NavItem {
 }
 
 /** startPublic renders the public bundle. */
-export function startPublic(dienst: string, routes: Route[]) {
+export function startPublic(service: string, routes: Route[]) {
   const draw = () =>
     render(
-      html`<fv-seite dienst=${dienst}>
-        <a slot="konto" class="kopflink" href="/intern/">Interner Bereich</a>
+      html`<fv-seite service=${service}>
+        <a slot="account" class="header-link" href="/intern/">Interner Bereich</a>
         ${keyed(location.pathname, resolve(routes) ?? html`<h1>Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>`)}
-        <span slot="fuss"><a href="/datenschutz">Datenschutz</a></span>
+        <span slot="footer"><a href="/datenschutz">Datenschutz</a></span>
       </fv-seite>`,
       document.body,
     )
@@ -123,13 +123,13 @@ export function startPublic(dienst: string, routes: Route[]) {
 }
 
 /** startIntern loads the person, then renders navigation and the internal routes. */
-export async function startIntern(dienst: string, nav: NavItem[], routes: Route[], roles: string[]) {
+export async function startIntern(service: string, nav: NavItem[], routes: Route[], roles: string[]) {
   const body = document.body
   let me
   try {
     me = await loadMe()
   } catch (e) {
-    render(html`<fv-seite dienst=${dienst}><fv-meldung art="fehler">${asError(e).message}</fv-meldung></fv-seite>`, body)
+    render(html`<fv-seite service=${service}><fv-meldung kind="fehler">${asError(e).message}</fv-meldung></fv-seite>`, body)
     return
   }
   if (!me) {
@@ -138,10 +138,10 @@ export async function startIntern(dienst: string, nav: NavItem[], routes: Route[
   }
   if (!hasRole(...roles)) {
     render(
-      html`<fv-seite dienst=${dienst}>
+      html`<fv-seite service=${service}>
         <h1>Kein Zugriff</h1>
         <p>Ihr Konto (${me.name}) gehört zu keiner Gruppe dieses Dienstes. Bitte wenden Sie sich an den Vorstand.</p>
-        <button slot="konto" type="button" class="kopflink" @click=${signOut}>Abmelden</button>
+        <button slot="account" type="button" class="header-link" @click=${signOut}>Abmelden</button>
       </fv-seite>`,
       body,
     )
@@ -150,8 +150,8 @@ export async function startIntern(dienst: string, nav: NavItem[], routes: Route[
   const draw = () => {
     const p = location.pathname
     render(
-      html`<fv-seite dienst=${dienst}>
-        <ul slot="nav" class="hauptnav">
+      html`<fv-seite service=${service}>
+        <ul slot="nav" class="main-nav">
           ${nav
             .filter((n) => !n.roles || hasRole(...n.roles))
             .map((n) => {
@@ -159,8 +159,8 @@ export async function startIntern(dienst: string, nav: NavItem[], routes: Route[
               return html`<li><a href=${n.href} aria-current=${active ? 'page' : 'false'}>${n.label}</a></li>`
             })}
         </ul>
-        <span slot="konto" class="konto">${currentMe()?.name}
-          <button type="button" class="kopflink" @click=${signOut}>Abmelden</button></span>
+        <span slot="account" class="account">${currentMe()?.name}
+          <button type="button" class="header-link" @click=${signOut}>Abmelden</button></span>
         ${keyed(p + location.search, resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`)}
       </fv-seite>`,
       body,

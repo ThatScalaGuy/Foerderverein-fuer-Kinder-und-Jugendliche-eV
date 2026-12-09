@@ -76,15 +76,15 @@ class DkStart extends Page {
     return html`<h1>Dokumente</h1>
       <dk-suche></dk-suche>
       ${nothingVisible ? html`<p>Für Sie sind noch keine Dokumente freigegeben.</p>` : nothing}
-      ${d.bereiche.length ? html`<h2>Bereiche</h2><ul class="ordnerliste">${d.bereiche.map((f) => html`<li><a href=${`/intern/ordner/${f.id}`}>📁 ${f.name}</a></li>`)}</ul>` : nothing}
-      ${d.freigegebene_ordner.length ? html`<h2>Für Sie freigegeben</h2><ul class="ordnerliste">${d.freigegebene_ordner.map((f) => html`<li><a href=${`/intern/ordner/${f.id}`}>📁 ${f.pfad}</a></li>`)}</ul>` : nothing}
+      ${d.bereiche.length ? html`<h2>Bereiche</h2><ul class="folder-list">${d.bereiche.map((f) => html`<li><a href=${`/intern/ordner/${f.id}`}>📁 ${f.name}</a></li>`)}</ul>` : nothing}
+      ${d.freigegebene_ordner.length ? html`<h2>Für Sie freigegeben</h2><ul class="folder-list">${d.freigegebene_ordner.map((f) => html`<li><a href=${`/intern/ordner/${f.id}`}>📁 ${f.pfad}</a></li>`)}</ul>` : nothing}
       ${d.freigegebene_dokumente.length ? html`<fv-tabelle .columns=${docColumns} .rows=${d.freigegebene_dokumente}></fv-tabelle>` : nothing}
       ${d.zuletzt.length ? html`<h2>Zuletzt geändert</h2><fv-tabelle .columns=${docColumns} .rows=${d.zuletzt}></fv-tabelle>` : nothing}
       ${d.verwaltung
         ? html`<h2>Neuer Bereich</h2>
-          <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/ordner', { name: this.name, eltern: '' }), 'Bereich angelegt.') }}>
+          <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/ordner', { name: this.name, eltern: '' }), 'Bereich angelegt.') }}>
             <fv-feld label="Name" required .value=${this.name} .error=${this.fe('name')} @input=${(e: Event) => (this.name = val(e))}></fv-feld>
-            <p class="knoepfe"><button ?disabled=${this.busy}>Anlegen</button></p>
+            <p class="buttons"><button ?disabled=${this.busy}>Anlegen</button></p>
           </form>`
         : nothing}
       <p class="no-print"><a href="/intern/papierkorb">Papierkorb</a></p>`
@@ -92,20 +92,20 @@ class DkStart extends Page {
 }
 
 /** dk-suche: search field that leads to the result page. */
-class DkSuche extends LightElement {
+class DkSearch extends LightElement {
   render() {
-    return html`<form class="zeile suche no-print" role="search" @submit=${(e: Event) => {
+    return html`<form class="row search no-print" role="search" @submit=${(e: Event) => {
       e.preventDefault()
       const q = ((e.target as HTMLFormElement).elements.namedItem('q') as HTMLInputElement).value.trim()
       if (q) navigate(`/intern/suche?q=${encodeURIComponent(q)}`)
     }}>
-      <label class="feld"><span>Suche in Titel, Schlagworten und Dateinamen</span><input name="q" type="search" minlength="2" .value=${searchParam('q') ?? ''} /></label>
-      <p class="knoepfe"><button>Suchen</button></p>
+      <label class="field"><span>Suche in Titel, Schlagworten und Dateinamen</span><input name="q" type="search" minlength="2" .value=${searchParam('q') ?? ''} /></label>
+      <p class="buttons"><button>Suchen</button></p>
     </form>`
   }
 }
 
-class DkSuchergebnis extends Page {
+class DkSearchResult extends Page {
   rows: Doc[] = []
   async load() {
     this.rows = await api.get<Doc[]>(`/intern/suche${query({ q: searchParam('q') ?? '' })}`)
@@ -116,7 +116,7 @@ class DkSuchergebnis extends Page {
   }
 }
 
-class DkOrdner extends Page {
+class DkFolder extends Page {
   static properties = { fid: {} }
   declare fid: string
   d: { ordner: Folder; pfad_teile: Folder[]; unterordner: Folder[]; dokumente: Doc[] } | null = null
@@ -134,28 +134,28 @@ class DkOrdner extends Page {
     const f = d.ordner
     const write = f.recht === 'schreiben'
     const admin = hasRole(ADMIN)
-    return html`<nav class="pfad" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a>${d.pfad_teile.map((a) => html` / <a href=${`/intern/ordner/${a.id}`}>${a.name}</a>`)} / <strong>${f.name}</strong></nav>
+    return html`<nav class="path" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a>${d.pfad_teile.map((a) => html` / <a href=${`/intern/ordner/${a.id}`}>${a.name}</a>`)} / <strong>${f.name}</strong></nav>
       <h1>${f.name}</h1>
-      <p class="hinweis">Ihr Recht: ${f.recht}</p>
-      ${d.unterordner.length ? html`<ul class="ordnerliste">${d.unterordner.map((s) => html`<li><a href=${`/intern/ordner/${s.id}`}>📁 ${s.name}</a></li>`)}</ul>` : nothing}
+      <p class="hint">Ihr Recht: ${f.recht}</p>
+      ${d.unterordner.length ? html`<ul class="folder-list">${d.unterordner.map((s) => html`<li><a href=${`/intern/ordner/${s.id}`}>📁 ${s.name}</a></li>`)}</ul>` : nothing}
       <fv-tabelle empty="In diesem Ordner liegen keine Dokumente." .columns=${docColumns.filter((c) => c.key !== 'pfad')} .rows=${d.dokumente}></fv-tabelle>
       ${write
         ? html`<dk-hochladen .fid=${f.id} @saved=${() => this.reload()}></dk-hochladen>
           <details class="no-print"><summary>Unterordner anlegen</summary>
-            <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/ordner', { name: this.sub, eltern: f.id }), 'Ordner angelegt.') }}>
+            <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/ordner', { name: this.sub, eltern: f.id }), 'Ordner angelegt.') }}>
               <fv-feld label="Name" required .value=${this.sub} .error=${this.fe('name')} @input=${(e: Event) => (this.sub = val(e))}></fv-feld>
-              <p class="knoepfe"><button ?disabled=${this.busy}>Anlegen</button></p>
+              <p class="buttons"><button ?disabled=${this.busy}>Anlegen</button></p>
             </form></details>
           <details class="no-print"><summary>Ordner umbenennen oder löschen</summary>
-            <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ordner/${f.id}`, { name: this.rename }), 'Umbenannt.') }}>
+            <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ordner/${f.id}`, { name: this.rename }), 'Umbenannt.') }}>
               <fv-feld label="Name" required .value=${this.rename} .error=${this.fe('name')} @input=${(e: Event) => (this.rename = val(e))}></fv-feld>
-              <p class="knoepfe"><button ?disabled=${this.busy}>Umbenennen</button></p>
+              <p class="buttons"><button ?disabled=${this.busy}>Umbenennen</button></p>
             </form>
-            <p><button class="gefahr" ?disabled=${this.busy} @click=${() => confirm(`Ordner „${f.name}“ löschen? Das geht nur, wenn er leer ist.`) && this.deleteFolder()}>Ordner löschen</button></p>
+            <p><button class="danger" ?disabled=${this.busy} @click=${() => confirm(`Ordner „${f.name}“ löschen? Das geht nur, wenn er leer ist.`) && this.deleteFolder()}>Ordner löschen</button></p>
           </details>
-          <dk-freigaben ziel="ordner" .ident=${f.id}></dk-freigaben>`
+          <dk-freigaben target="ordner" .ident=${f.id}></dk-freigaben>`
         : nothing}
-      ${admin ? html`<p class="no-print"><a class="knopf" download href=${`/api/v1/intern/ordner/${f.id}/export.zip`}>Ordner als ZIP exportieren</a></p>` : nothing}`
+      ${admin ? html`<p class="no-print"><a class="button" download href=${`/api/v1/intern/ordner/${f.id}/export.zip`}>Ordner als ZIP exportieren</a></p>` : nothing}`
   }
   private async deleteFolder() {
     const parent = this.d!.ordner.eltern
@@ -164,11 +164,11 @@ class DkOrdner extends Page {
 }
 
 /** dk-hochladen: new document in a folder (fid) or new version of a document (did with base version). */
-class DkHochladen extends LightElement {
-  static properties = { fid: {}, did: {}, basis: { type: Number } }
+class DkUpload extends LightElement {
+  static properties = { fid: {}, did: {}, baseVersion: { type: Number } }
   declare fid: string
   declare did: string
-  declare basis: number
+  declare baseVersion: number
   title = ''
   tags = ''
   comment = ''
@@ -182,20 +182,20 @@ class DkHochladen extends LightElement {
     return html`<details class="no-print">
       <summary>${isVersion ? 'Neue Version hochladen' : 'Dokument hochladen'}</summary>
       <form @submit=${(e: Event) => { e.preventDefault(); void this.send() }}>
-        ${this.error ? html`<fv-meldung art="fehler">${this.error}</fv-meldung>` : nothing}
+        ${this.error ? html`<fv-meldung kind="fehler">${this.error}</fv-meldung>` : nothing}
         ${this.conflict
-          ? html`<p>Inzwischen gibt es Version ${this.conflict}. <button type="button" @click=${() => { this.basis = this.conflict; this.conflict = 0; this.error = ''; this.requestUpdate() }}>Trotzdem als neue Version hochladen</button></p>`
+          ? html`<p>Inzwischen gibt es Version ${this.conflict}. <button type="button" @click=${() => { this.baseVersion = this.conflict; this.conflict = 0; this.error = ''; this.requestUpdate() }}>Trotzdem als neue Version hochladen</button></p>`
           : nothing}
-        <label class="feld"><span>Datei</span>
+        <label class="field"><span>Datei</span>
           <input type="file" accept=${EXTENSIONS.join(',')} @change=${(e: Event) => { this.file = (e.target as HTMLInputElement).files?.[0]; if (!this.title && this.file) this.title = this.file.name.replace(/\.[^.]+$/, ''); this.requestUpdate() }} />
-          <small class="hinweis">Höchstens ${bytes(MAX_UPLOAD)}. Erlaubt: ${EXTENSIONS.join(' ')}</small>
-          ${this.fields['datei'] ? html`<span class="fehlertext">${fileError(this.fields['datei'])}</span>` : nothing}
+          <small class="hint">Höchstens ${bytes(MAX_UPLOAD)}. Erlaubt: ${EXTENSIONS.join(' ')}</small>
+          ${this.fields['datei'] ? html`<span class="error-text">${fileError(this.fields['datei'])}</span>` : nothing}
         </label>
         ${isVersion
           ? html`<fv-feld label="Kommentar (freiwillig)" .value=${this.comment} @input=${(e: Event) => (this.comment = val(e))}></fv-feld>`
           : html`<fv-feld label="Titel" required .value=${this.title} .error=${fieldText(this.fields['titel'])} @input=${(e: Event) => (this.title = val(e))}></fv-feld>
               <fv-feld label="Schlagworte (freiwillig)" .value=${this.tags} @input=${(e: Event) => (this.tags = val(e))}></fv-feld>`}
-        <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>${this.busy ? 'Wird hochgeladen …' : 'Hochladen'}</button></p>
+        <p class="buttons"><button class="primary" ?disabled=${this.busy}>${this.busy ? 'Wird hochgeladen …' : 'Hochladen'}</button></p>
       </form></details>`
   }
   private async send() {
@@ -205,7 +205,7 @@ class DkHochladen extends LightElement {
     const form = new FormData()
     form.append('datei', this.file!)
     if (this.did) {
-      form.append('basis', String(this.basis))
+      form.append('basis', String(this.baseVersion))
       form.append('kommentar', this.comment)
     } else {
       form.append('titel', this.title)
@@ -231,7 +231,7 @@ class DkHochladen extends LightElement {
   }
 }
 
-class DkDokument extends Page {
+class DkDocument extends Page {
   static properties = { did: {} }
   declare did: string
   d: (Doc & { versionen: Version[] }) | null = null
@@ -247,16 +247,16 @@ class DkDokument extends Page {
     const d = this.d!
     const write = d.recht === 'schreiben'
     const href = (n: number) => `/api/v1/intern/dokumente/${d.id}/versionen/${n}/inhalt`
-    return html`<nav class="pfad" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a> / <a href=${`/intern/ordner/${d.ordner}`}>${d.pfad}</a></nav>
+    return html`<nav class="path" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a> / <a href=${`/intern/ordner/${d.ordner}`}>${d.pfad}</a></nav>
       <h1>${d.titel}</h1>
-      ${d.geloescht_am ? html`<fv-meldung art="fehler">Dieses Dokument liegt im Papierkorb.</fv-meldung>` : nothing}
-      <dl class="angaben"><dt>Aktuelle Version</dt><dd>${d.aktuelle_version}: ${d.dateiname} (${bytes(d.groesse)})</dd>
+      ${d.geloescht_am ? html`<fv-meldung kind="fehler">Dieses Dokument liegt im Papierkorb.</fv-meldung>` : nothing}
+      <dl class="details"><dt>Aktuelle Version</dt><dd>${d.aktuelle_version}: ${d.dateiname} (${bytes(d.groesse)})</dd>
         ${d.schlagworte ? html`<dt>Schlagworte</dt><dd>${d.schlagworte}</dd>` : nothing}
         <dt>Angelegt von</dt><dd>${d.erstellt_von}</dd><dt>Geändert</dt><dd>${instant(d.geaendert)}</dd></dl>
-      <p class="knoepfe"><a class="knopf primaer" download href=${href(d.aktuelle_version)}>Herunterladen</a></p>
-      ${write && !d.geloescht_am ? html`<dk-hochladen .did=${d.id} .basis=${d.aktuelle_version} @saved=${() => this.reload()}></dk-hochladen>` : nothing}
+      <p class="buttons"><a class="button primary" download href=${href(d.aktuelle_version)}>Herunterladen</a></p>
+      ${write && !d.geloescht_am ? html`<dk-hochladen .did=${d.id} .baseVersion=${d.aktuelle_version} @saved=${() => this.reload()}></dk-hochladen>` : nothing}
       <h2>Versionen</h2>
-      <div class="tabelle-rahmen"><table><thead><tr><th>Nr.</th><th>Datei</th><th>Von</th><th>Am</th><th>Kommentar</th><th class="no-print"></th></tr></thead><tbody>
+      <div class="table-frame"><table><thead><tr><th>Nr.</th><th>Datei</th><th>Von</th><th>Am</th><th>Kommentar</th><th class="no-print"></th></tr></thead><tbody>
         ${d.versionen.map((v) => html`<tr><td>${v.nummer}${v.nummer === d.aktuelle_version ? ' (aktuell)' : ''}</td><td>${v.dateiname} (${bytes(v.groesse)})</td><td>${v.hochgeladen_von}</td><td>${instant(v.hochgeladen_am)}</td><td>${v.kommentar}</td>
           <td class="no-print"><a download href=${href(v.nummer)}>Laden</a>
             ${write && v.nummer !== d.aktuelle_version && !d.geloescht_am
@@ -265,15 +265,15 @@ class DkDokument extends Page {
       </tbody></table></div>
       ${write
         ? d.geloescht_am
-          ? html`<p class="knoepfe"><button class="primaer" @click=${() => this.act(() => api.post(`/intern/dokumente/${d.id}/wiederherstellen`), 'Aus dem Papierkorb geholt.')}>Wiederherstellen</button></p>`
+          ? html`<p class="buttons"><button class="primary" @click=${() => this.act(() => api.post(`/intern/dokumente/${d.id}/wiederherstellen`), 'Aus dem Papierkorb geholt.')}>Wiederherstellen</button></p>`
           : html`<details class="no-print"><summary>Titel und Schlagworte ändern</summary>
               <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/dokumente/${d.id}`, this.edit), 'Gespeichert.') }}>
                 <fv-feld label="Titel" required .value=${this.edit.titel} .error=${this.fe('titel')} @input=${(e: Event) => (this.edit.titel = val(e))}></fv-feld>
                 <fv-feld label="Schlagworte" .value=${this.edit.schlagworte} .error=${this.fe('schlagworte')} @input=${(e: Event) => (this.edit.schlagworte = val(e))}></fv-feld>
-                <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Speichern</button></p>
+                <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
               </form></details>
-            <dk-freigaben ziel="dokument" .ident=${d.id}></dk-freigaben>
-            <p class="knoepfe no-print"><button class="gefahr" ?disabled=${this.busy} @click=${() => confirm('In den Papierkorb legen?') && this.trash()}>In den Papierkorb</button></p>`
+            <dk-freigaben target="dokument" .ident=${d.id}></dk-freigaben>
+            <p class="buttons no-print"><button class="danger" ?disabled=${this.busy} @click=${() => confirm('In den Papierkorb legen?') && this.trash()}>In den Papierkorb</button></p>`
         : nothing}`
   }
   private async trash() {
@@ -291,15 +291,15 @@ interface Share {
 }
 
 /** dk-freigaben lists and edits the shares of one folder or document. */
-class DkFreigaben extends Page {
-  static properties = { ziel: {}, ident: {} }
-  declare ziel: 'ordner' | 'dokument'
+class DkShares extends Page {
+  static properties = { target: {}, ident: {} }
+  declare target: 'ordner' | 'dokument'
   declare ident: string
   rows: Share[] = []
   form = { art: 'gruppe', empfaenger: '', recht: 'lesen' }
   people: { sub: string; name: string }[] = []
   async load() {
-    this.rows = await api.get<Share[]>(`/intern/freigaben${query({ [this.ziel]: this.ident })}`)
+    this.rows = await api.get<Share[]>(`/intern/freigaben${query({ [this.target]: this.ident })}`)
   }
   hasData() {
     return true
@@ -311,17 +311,17 @@ class DkFreigaben extends Page {
     return html`${this.rows.length === 0 ? html`<p>Keine eigenen Freigaben. Rechte werden vom übergeordneten Ordner geerbt.</p>` : nothing}
       <ul>${this.rows.map((s) => html`<li>${s.art === 'gruppe' ? 'Gruppe' : 'Person'} ${s.empfaenger}: ${s.recht}
         <button type="button" @click=${() => this.act(() => api.del(`/intern/freigaben/${s.id}`), 'Freigabe entfernt.')}>Entfernen</button></li>`)}</ul>
-      <form class="zeile" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/freigaben', { [this.ziel]: this.ident, ...this.form }), 'Freigabe gespeichert.') }}>
+      <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/freigaben', { [this.target]: this.ident, ...this.form }), 'Freigabe gespeichert.') }}>
         <fv-auswahl label="Art" .value=${this.form.art} .options=${[{ value: 'gruppe', label: 'Gruppe' }, { value: 'person', label: 'Person' }]} @change=${(e: Event) => { this.form.art = val(e); this.form.empfaenger = ''; this.requestUpdate() }}></fv-auswahl>
         ${this.form.art === 'gruppe'
           ? html`<fv-feld label="Gruppe" hint="zum Beispiel gruppe-vorstand" .value=${this.form.empfaenger} .error=${this.fe('empfaenger')} @input=${(e: Event) => (this.form.empfaenger = val(e))}></fv-feld>`
-          : html`<label class="feld"><span>Person</span>
+          : html`<label class="field"><span>Person</span>
               <input type="search" list=${`personen-${this.ident}`} placeholder="Name oder E-Mail" @input=${(e: Event) => this.findPeople(val(e))} />
               <datalist id=${`personen-${this.ident}`}>${this.people.map((p) => html`<option value=${p.sub}>${p.name}</option>`)}</datalist>
-              <small class="hinweis">Nur Personen, die sich schon einmal angemeldet haben.</small>
-              ${this.fe('empfaenger') ? html`<span class="fehlertext">${this.fe('empfaenger')}</span>` : nothing}</label>`}
+              <small class="hint">Nur Personen, die sich schon einmal angemeldet haben.</small>
+              ${this.fe('empfaenger') ? html`<span class="error-text">${this.fe('empfaenger')}</span>` : nothing}</label>`}
         <fv-auswahl label="Recht" .value=${this.form.recht} .options=${[{ value: 'lesen', label: 'lesen' }, { value: 'schreiben', label: 'schreiben' }]} @change=${(e: Event) => (this.form.recht = val(e))}></fv-auswahl>
-        <p class="knoepfe"><button ?disabled=${this.busy}>Freigeben</button></p>
+        <p class="buttons"><button ?disabled=${this.busy}>Freigeben</button></p>
       </form>`
   }
   private async findPeople(q: string) {
@@ -336,14 +336,14 @@ class DkFreigaben extends Page {
   }
 }
 
-class DkPapierkorb extends Page {
+class DkTrash extends Page {
   rows: Doc[] = []
   async load() {
     this.rows = await api.get<Doc[]>('/intern/papierkorb')
   }
   view() {
     return html`<h1>Papierkorb</h1>
-      <p class="hinweis">Gelöschte Dokumente bleiben eine Zeit lang hier und werden dann endgültig entfernt.</p>
+      <p class="hint">Gelöschte Dokumente bleiben eine Zeit lang hier und werden dann endgültig entfernt.</p>
       <fv-tabelle empty="Der Papierkorb ist leer." .columns=${[
         ...docColumns.slice(0, 2),
         { key: 'geloescht_am', label: 'Gelöscht', value: (d: Doc) => instant(d.geloescht_am) },
@@ -353,8 +353,8 @@ class DkPapierkorb extends Page {
 }
 
 for (const [n, c] of [
-  ['dk-start', DkStart], ['dk-suche', DkSuche], ['dk-suchergebnis', DkSuchergebnis], ['dk-ordner', DkOrdner], ['dk-hochladen', DkHochladen],
-  ['dk-dokument', DkDokument], ['dk-freigaben', DkFreigaben], ['dk-papierkorb', DkPapierkorb],
+  ['dk-start', DkStart], ['dk-suche', DkSearch], ['dk-suchergebnis', DkSearchResult], ['dk-ordner', DkFolder], ['dk-hochladen', DkUpload],
+  ['dk-dokument', DkDocument], ['dk-freigaben', DkShares], ['dk-papierkorb', DkTrash],
 ] as const)
   customElements.define(n, c)
 defineOps()

@@ -88,3 +88,6 @@ The Playwright tests run the Vite dev server on a phone viewport and answer `/ap
 ## D19 · One systemd template
 
 `fv@.service` serves all three services (`fv@mitglied`, `fv@betreuung`, `fv@dokumente`), each with its own user, settings file and state directory. The nightly PocketBase backup runs inside the service at 02:00; `fv-backup@.timer` copies it with restic at 03:00.
+
+## D20 · English code, German contract
+Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.

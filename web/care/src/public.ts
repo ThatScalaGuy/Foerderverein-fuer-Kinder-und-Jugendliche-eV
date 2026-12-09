@@ -41,9 +41,9 @@ interface Overview {
 function overview(kind: 'mittag' | 'ferien', o: Overview) {
   const label = kind === 'mittag' ? 'Mittagsbetreuung' : 'Ferienbetreuung'
   return html`${o.offen.length === 0 ? html`<p>Zurzeit ist keine Anmeldung zur ${label} offen.</p>` : nothing}
-    ${o.offen.map((p) => html`<div class="karte"><h3>${p.bezeichnung}</h3>${p.anmeldung_bis ? html`<p>Anmeldung bis ${instant(p.anmeldung_bis)}</p>` : nothing}
-      <a class="knopf primaer" href=${`/${kind}/${p.kennung}`}>Zur Anmeldung</a></div>`)}
-    ${o.demnaechst.map((p) => html`<div class="karte"><h3>${p.bezeichnung}</h3><p>Anmeldung ab ${instant(p.anmeldung_von)}</p></div>`)}`
+    ${o.offen.map((p) => html`<div class="card"><h3>${p.bezeichnung}</h3>${p.anmeldung_bis ? html`<p>Anmeldung bis ${instant(p.anmeldung_bis)}</p>` : nothing}
+      <a class="button primary" href=${`/${kind}/${p.kennung}`}>Zur Anmeldung</a></div>`)}
+    ${o.demnaechst.map((p) => html`<div class="card"><h3>${p.bezeichnung}</h3><p>Anmeldung ab ${instant(p.anmeldung_von)}</p></div>`)}`
 }
 
 class BtStart extends Page {
@@ -54,12 +54,12 @@ class BtStart extends Page {
   }
   view() {
     return html`<h1>Betreuung anmelden</h1>
-      <h2>Mittagsbetreuung</h2><div class="karten">${overview('mittag', this.lunch!)}</div>
-      <h2>Ferienbetreuung</h2><div class="karten">${overview('ferien', this.holiday!)}</div>`
+      <h2>Mittagsbetreuung</h2><div class="cards">${overview('mittag', this.lunch!)}</div>
+      <h2>Ferienbetreuung</h2><div class="cards">${overview('ferien', this.holiday!)}</div>`
   }
 }
 
-class BtListe extends Page {
+class BtList extends Page {
   static properties = { kind: {} }
   declare kind: 'mittag' | 'ferien'
   data: Overview | null = null
@@ -67,7 +67,7 @@ class BtListe extends Page {
     this.data = await api.get<Overview>('/' + this.kind)
   }
   view() {
-    return html`<h1>${this.kind === 'mittag' ? 'Mittagsbetreuung' : 'Ferienbetreuung'}</h1><div class="karten">${overview(this.kind, this.data!)}</div>`
+    return html`<h1>${this.kind === 'mittag' ? 'Mittagsbetreuung' : 'Ferienbetreuung'}</h1><div class="cards">${overview(this.kind, this.data!)}</div>`
   }
 }
 
@@ -93,20 +93,20 @@ abstract class Form extends Page {
     else this.requestUpdate()
   }
   nav(nextLabel = 'Weiter') {
-    return html`<p class="knoepfe">
+    return html`<p class="buttons">
       ${this.step > 0 ? html`<button type="button" @click=${() => this.go(this.step - 1)}>Zurück</button>` : nothing}
-      <button type="submit" class="primaer" ?disabled=${this.sending}>${nextLabel}</button>
+      <button type="submit" class="primary" ?disabled=${this.sending}>${nextLabel}</button>
     </p>`
   }
   privacy(text?: Text) {
     return html`${text?.inhalt ? html`<details><summary>Datenschutzhinweise lesen</summary><pre class="text">${text.inhalt}</pre></details>` : nothing}
       <label class="check"><input type="checkbox" .checked=${this.consent} @change=${(e: Event) => (this.consent = (e.target as HTMLInputElement).checked)} />
         <span>Ich habe die Datenschutzhinweise gelesen.</span></label>
-      ${this.errors['datenschutz'] ? html`<p class="fehlertext">Bitte bestätigen Sie die Datenschutzhinweise.</p>` : nothing}`
+      ${this.errors['datenschutz'] ? html`<p class="error-text">Bitte bestätigen Sie die Datenschutzhinweise.</p>` : nothing}`
   }
 }
 
-class BtMittagFormular extends Form {
+class BtLunchForm extends Form {
   year: Year | null = null
   plan: Plan = {}
   start = ''
@@ -152,11 +152,11 @@ class BtMittagFormular extends Form {
       case 0:
         body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kind')))} novalidate>
           ${y.hinweis_text?.inhalt ? html`<pre class="text">${y.hinweis_text.inhalt}</pre>` : nothing}
-          <bt-kontakte teil="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
+          <bt-kontakte section="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
         break
       case 1:
         body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kontakte')))} novalidate>
-          <bt-kontakte teil="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
+          <bt-kontakte section="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
         break
       case 2:
         body = html`<form @submit=${submit(() => {
@@ -168,7 +168,7 @@ class BtMittagFormular extends Form {
         })} novalidate>
           <fv-feld label="Erster Betreuungstag" type="date" required .min=${y.beginn} .max=${y.ende} .value=${this.start}
             .error=${this.errors['beginn'] ? 'Bitte ein Datum im Schuljahr wählen.' : ''} @input=${(e: Event) => (this.start = (e.target as HTMLInputElement).value)}></fv-feld>
-          <bt-wochenplan .plan=${this.plan} .zeiten=${y.zeiten} .essenstage=${y.essenstage} .errors=${this.errors}></bt-wochenplan>${this.nav()}</form>`
+          <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>${this.nav()}</form>`
         break
       case 3:
         body = html`<form @submit=${submit(() => {
@@ -183,18 +183,18 @@ class BtMittagFormular extends Form {
           ${this.nav('Verbindlich anmelden')}</form>`
         break
       default:
-        body = html`<div class="ergebnis"><h2>Anmeldung eingegangen</h2>
+        body = html`<div class="result"><h2>Anmeldung eingegangen</h2>
           <p>Die Anmeldung für ${this.entry.kind.vorname} ist eingegangen. Sie erhalten eine Bestätigung per E-Mail. Die Betreuungsleitung prüft die Anmeldung und meldet sich.</p></div>
           <p><a href="/">Zur Übersicht</a></p>`
     }
     return html`<h1>${y.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && this.actionError.code !== 'ungueltig' ? html`<fv-meldung art="fehler">${this.actionError.message}</fv-meldung>` : nothing}
+      ${this.actionError && this.step < 4 && this.actionError.code !== 'ungueltig' ? html`<fv-meldung kind="fehler">${this.actionError.message}</fv-meldung>` : nothing}
       ${body}`
   }
   render() {
-    if (this.loading && !this.year) return html`<p class="laden">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung art="fehler">${this.error.message}</fv-meldung>`
+    if (this.loading && !this.year) return html`<p class="loading">Wird geladen …</p>`
+    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
     return this.view()
   }
 }
@@ -205,7 +205,7 @@ interface BookingResult {
   warteliste?: string[]
 }
 
-class BtFerienFormular extends Form {
+class BtHolidayForm extends Form {
   period: Holiday | null = null
   days: Day[] = []
   choice = new Map<string, string>()
@@ -273,21 +273,21 @@ class BtFerienFormular extends Form {
       case 0:
         body = html`<form @submit=${submit(() => this.next(this.choice.size === 0 ? { tage: 'pflicht' } : {}))} novalidate>
           ${p.hinweis_text?.inhalt ? html`<pre class="text">${p.hinweis_text.inhalt}</pre>` : nothing}
-          ${this.full.length ? html`<fv-meldung art="fehler"><strong>Nicht gebucht.</strong> Inzwischen ausgebucht: ${this.full.map(weekdayDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie erneut.</fv-meldung>` : nothing}
+          ${this.full.length ? html`<fv-meldung kind="fehler"><strong>Nicht gebucht.</strong> Inzwischen ausgebucht: ${this.full.map(weekdayDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie erneut.</fv-meldung>` : nothing}
           <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${this.errors}></bt-tageswahl>
           ${p.warteliste
             ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; if (!this.waitlist) this.dropFull(); this.requestUpdate() }} />
                 <span>Volle Tage auf die Warteliste setzen. Sonst wird bei einem vollen Tag nichts gebucht.</span></label>`
-            : html`<p class="hinweis">Alle gewählten Tage werden zusammen gebucht. Ist ein Tag voll, wird keiner gebucht.</p>`}
+            : html`<p class="hint">Alle gewählten Tage werden zusammen gebucht. Ist ein Tag voll, wird keiner gebucht.</p>`}
           ${this.nav()}</form>`
         break
       case 1:
         body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kind')))} novalidate>
-          <bt-kontakte teil="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
+          <bt-kontakte section="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
         break
       case 2:
         body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kontakte')))} novalidate>
-          <bt-kontakte teil="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
+          <bt-kontakte section="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
         break
       case 3:
         body = html`<form @submit=${submit(() => {
@@ -303,9 +303,9 @@ class BtFerienFormular extends Form {
         break
       default:
         body = html`<bt-ergebnis>
-          <div class="ergebnis">
+          <div class="result">
             <h2>${this.result!.tage.length ? 'Zusage' : 'Auf der Warteliste'}</h2>
-            <p>Buchungsnummer</p><p class="nummer">${this.result!.buchungsnummer}</p>
+            <p>Buchungsnummer</p><p class="number">${this.result!.buchungsnummer}</p>
             ${this.result!.tage.length ? html`<p>Zugesagt: ${this.result!.tage.map(weekdayDay).join(', ')}</p>` : nothing}
             ${this.result!.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result!.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
             <p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>
@@ -315,18 +315,18 @@ class BtFerienFormular extends Form {
     return html`<h1>${p.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
       ${this.actionError && this.step < 4 && !['ungueltig', 'ausgebucht'].includes(this.actionError.code)
-        ? html`<fv-meldung art="fehler">${this.actionError.message} ${this.actionError.code === 'stoerung' ? 'Sie können erneut senden: Die Buchung wird nicht doppelt angelegt.' : ''}</fv-meldung>`
+        ? html`<fv-meldung kind="fehler">${this.actionError.message} ${this.actionError.code === 'stoerung' ? 'Sie können erneut senden: Die Buchung wird nicht doppelt angelegt.' : ''}</fv-meldung>`
         : nothing}
       ${body}`
   }
   render() {
-    if (this.loading && !this.period) return html`<p class="laden">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung art="fehler">${this.error.message}</fv-meldung>`
+    if (this.loading && !this.period) return html`<p class="loading">Wird geladen …</p>`
+    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
     return this.view()
   }
 }
 
-class FvDatenschutz extends Page {
+class FvPrivacy extends Page {
   text: Text | null = null
   async load() {
     this.text = await api.get<Text>('/datenschutz')
@@ -337,8 +337,8 @@ class FvDatenschutz extends Page {
 }
 
 for (const [n, c] of [
-  ['bt-start', BtStart], ['bt-liste', BtListe], ['bt-mittag-formular', BtMittagFormular], ['bt-ferien-formular', BtFerienFormular],
-  ['fv-datenschutz', FvDatenschutz], ['bt-ergebnis', class extends HTMLElement {}],
+  ['bt-start', BtStart], ['bt-liste', BtList], ['bt-mittag-formular', BtLunchForm], ['bt-ferien-formular', BtHolidayForm],
+  ['fv-datenschutz', FvPrivacy], ['bt-ergebnis', class extends HTMLElement {}],
 ] as const)
   customElements.define(n, c)
 

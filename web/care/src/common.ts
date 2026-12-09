@@ -48,7 +48,7 @@ export function statusButtons(status: string, set: (to: string) => void) {
     offen: [['geschlossen', 'Anmeldung schließen']],
     geschlossen: [['offen', 'Wieder öffnen'], ['archiviert', 'Archivieren']],
   }
-  return html`<p class="knoepfe no-print">${(next[status] ?? []).map(([to, label]) => html`<button type="button" @click=${() => set(to)}>${label}</button>`)}</p>`
+  return html`<p class="buttons no-print">${(next[status] ?? []).map(([to, label]) => html`<button type="button" @click=${() => set(to)}>${label}</button>`)}</p>`
 }
 
 export function windowText(p: PeriodBase) {

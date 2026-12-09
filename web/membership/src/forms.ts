@@ -85,16 +85,16 @@ export class MvPerson extends LightElement {
       html`<fv-feld label=${label} type=${opts.type ?? 'text'} autocomplete=${opts.ac ?? 'off'} ?required=${opts.req ?? true} .value=${p[k]}
         .error=${fieldText(this.errors[k])} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
     return html`<fieldset><legend>Mitglied</legend>
-      <div class="zeile">${f('vorname', 'Vorname', { ac: 'given-name' })}${f('nachname', 'Nachname', { ac: 'family-name' })}</div>
+      <div class="row">${f('vorname', 'Vorname', { ac: 'given-name' })}${f('nachname', 'Nachname', { ac: 'family-name' })}</div>
       ${f('strasse', 'Straße und Hausnummer', { ac: 'street-address' })}
-      <div class="zeile">${f('plz', 'PLZ', { ac: 'postal-code' })}${f('ort', 'Ort', { ac: 'address-level2' })}</div>
-      <div class="zeile">${f('email', 'E-Mail', { type: 'email', ac: 'email' })}${f('telefon', 'Telefon (freiwillig)', { type: 'tel', ac: 'tel', req: false })}</div>
+      <div class="row">${f('plz', 'PLZ', { ac: 'postal-code' })}${f('ort', 'Ort', { ac: 'address-level2' })}</div>
+      <div class="row">${f('email', 'E-Mail', { type: 'email', ac: 'email' })}${f('telefon', 'Telefon (freiwillig)', { type: 'tel', ac: 'tel', req: false })}</div>
     </fieldset>`
   }
 }
 
 /** mv-familie edits the list of relatives in place. */
-export class MvFamilie extends LightElement {
+export class MvFamily extends LightElement {
   static properties = { data: { attribute: false }, errors: { attribute: false } }
   declare data: Relative[]
   declare errors: Record<string, string>
@@ -109,7 +109,7 @@ export class MvFamilie extends LightElement {
   render() {
     return html`${this.data.map((r, i) => html`<fieldset>
         <legend>${roleLabel(r.rolle)}</legend>
-        <div class="zeile">
+        <div class="row">
           <fv-feld label="Vorname" required .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`])} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
           <fv-feld label="Nachname" required .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`])} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
         </div>
@@ -119,7 +119,7 @@ export class MvFamilie extends LightElement {
           : nothing}
         <p><button type="button" @click=${() => { this.data.splice(i, 1); this.requestUpdate() }}>Entfernen</button></p>
       </fieldset>`)}
-      <p class="knoepfe">
+      <p class="buttons">
         <button type="button" @click=${() => this.add('erziehungsberechtigt')}>Erziehungsberechtigte Person hinzufügen</button>
         <button type="button" @click=${() => this.add('kind')}>Kind hinzufügen</button>
       </p>`
@@ -127,7 +127,7 @@ export class MvFamilie extends LightElement {
 }
 
 /** mv-mandat edits holder and IBAN; shows the mandate text and the consent box. */
-export class MvMandat extends LightElement {
+export class MvMandate extends LightElement {
   static properties = { data: { attribute: false }, errors: { attribute: false }, text: {} }
   declare data: Bank
   declare errors: Record<string, string>
@@ -145,7 +145,7 @@ export class MvMandat extends LightElement {
       <fv-feld label="IBAN" required autocomplete="off" .value=${b.iban} .error=${fieldText(this.errors['iban'])} @input=${(e: Event) => (b.iban = val(e))}></fv-feld>
       <label class="check"><input type="checkbox" .checked=${b.mandat_zustimmung} @change=${(e: Event) => { b.mandat_zustimmung = (e.target as HTMLInputElement).checked }} />
         <span>Ich erteile das SEPA-Lastschriftmandat.</span></label>
-      ${this.errors['mandat_zustimmung'] ? html`<p class="fehlertext">Bitte erteilen Sie das Mandat.</p>` : nothing}
+      ${this.errors['mandat_zustimmung'] ? html`<p class="error-text">Bitte erteilen Sie das Mandat.</p>` : nothing}
     </fieldset>`
   }
 }
@@ -156,4 +156,4 @@ export const masked = (iban: string) => {
   return s.length > 4 ? `${s.slice(0, 2)}** **** **** **** ${s.slice(-4)}` : s
 }
 
-for (const [n, c] of [['mv-person', MvPerson], ['mv-familie', MvFamilie], ['mv-mandat', MvMandat]] as const) if (!customElements.get(n)) customElements.define(n, c)
+for (const [n, c] of [['mv-person', MvPerson], ['mv-familie', MvFamily], ['mv-mandat', MvMandate]] as const) if (!customElements.get(n)) customElements.define(n, c)
