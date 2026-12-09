@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pocketbase/dbx"
+
 	"github.com/thatscalaguy/foerderverein/internal/care"
 	"github.com/thatscalaguy/foerderverein/internal/platform/testutil"
 )
@@ -397,6 +399,10 @@ func TestConfirmByLink(t *testing.T) {
 		t.Fatal(r)
 	}
 	tok := mailToken()
+	// Only the hash stays: the sent outbox row no longer holds the link.
+	if n, _ := f.env.App.CountRecords("outbox", dbx.NewExp("data LIKE {:t}", dbx.Params{"t": "%" + tok + "%"})); n != 0 {
+		t.Fatal("token kept in outbox")
+	}
 	if strings.Contains(string(f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "Anna", f.days[:1], "12:00"), nil).Body), tok) {
 		t.Fatal("token in response")
 	}

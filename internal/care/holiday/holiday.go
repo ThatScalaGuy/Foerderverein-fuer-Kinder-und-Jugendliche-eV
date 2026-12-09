@@ -349,8 +349,9 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 			until := b.GetDateTime("confirm_until").Time()
 			res.Pending, res.ConfirmUntil = true, &until
 			// The token sits in the fragment: it never reaches a server log, and the page asks for a click.
-			job.Key, job.Template = "holiday:"+b.Id+":pending", "holiday_pending"
-			job.Data["link"] = h.BaseURL + "/ferien/bestaetigen#" + token
+			// Not limited like a receipt: without this mail the booking cannot be confirmed at all.
+			job.Key, job.Template, job.Confirmation = "holiday:"+b.Id+":pending", "holiday_pending", false
+			job.Data["secret_link"] = h.BaseURL + "/ferien/bestaetigen#" + token
 			job.Data["until"] = until.In(clock.Berlin).Format("02.01.2006 15:04")
 		}
 		if err := h.Outbox.Add(tx, job); err != nil {

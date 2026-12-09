@@ -167,6 +167,15 @@ func (o *Outbox) Run(app core.App) (sent int, err error) {
 		sendErr := o.SendNow(app, r.GetString("recipient"), r.GetString("template"), data)
 		attempts := r.GetInt("attempts") + 1
 		r.Set("attempts", attempts)
+		if sendErr == nil || attempts >= o.MaxAttempts {
+			// Data keys starting with "secret_" (e.g. a confirmation link) stay only until the mail is out.
+			for k := range data {
+				if strings.HasPrefix(k, "secret_") {
+					delete(data, k)
+				}
+			}
+			r.Set("data", data)
+		}
 		if sendErr == nil {
 			r.Set("status", "sent")
 			r.Set("sent_at", now)

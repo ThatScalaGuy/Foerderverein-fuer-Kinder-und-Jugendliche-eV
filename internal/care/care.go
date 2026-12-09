@@ -131,7 +131,7 @@ Buchungsnummer: {{.number}}
 {{end}}{{if .waitlist}}Auf der Warteliste: {{.waitlist}}
 {{end}}
 Die Plätze sind bis {{.until}} Uhr für Sie reserviert. Bitte bestätigen Sie die Buchung bis dahin über diesen Link:
-{{.link}}
+{{.secret_link}}
 
 Ohne Bestätigung verfallen die Plätze. Haben Sie nicht gebucht, können Sie diese Mail ignorieren.
 

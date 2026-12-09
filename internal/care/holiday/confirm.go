@@ -93,9 +93,16 @@ func (h *Holiday) ExpireUnconfirmed(app core.App) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, b := range recs {
+	n := 0
+	for _, stale := range recs {
 		err := app.RunInTransaction(func(tx core.App) error {
-			_, err := tx.DB().NewQuery(`UPDATE holiday_places SET status = 'cancelled', cancelled_at = {:t}, changed_by = 'ohne Bestätigung'
+			// Reload and check again: the parent may have confirmed since the query above.
+			b, err := tx.FindRecordById("holiday_bookings", stale.Id)
+			if err != nil || !pending(b) || h.Clock().Before(b.GetDateTime("confirm_until").Time()) {
+				return err
+			}
+			n++
+			_, err = tx.DB().NewQuery(`UPDATE holiday_places SET status = 'cancelled', cancelled_at = {:t}, changed_by = 'ohne Bestätigung'
 				WHERE booking = {:b} AND status IN ('booked','waitlist')`).Bind(dbx.Params{"t": clock.DB(now), "b": b.Id}).Execute()
 			if err != nil {
 				return err
@@ -110,10 +117,10 @@ func (h *Holiday) ExpireUnconfirmed(app core.App) (int, error) {
 			})
 		})
 		if err != nil {
-			return 0, err
+			return n, err
 		}
 	}
-	return len(recs), nil
+	return n, nil
 }
 
 // holdUntil is the end of the hold time of a new booking.
