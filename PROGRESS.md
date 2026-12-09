@@ -66,6 +66,7 @@ Every story in `docs/user-stories.md` and every route in `docs/implementierung/`
 - [x] S5: admin page with all shares; empty folders in the ZIP export; rights filter before list limits; folder hidden for document-only shares
 - [x] Ops: manual deletions and revoked shares recorded for restore; restore runs the deletion run; Pocket ID backup and restore; one sender per service in the env examples; recipient count before sending
 - [x] Code language: identifiers, comments, CSS classes and slots in English (D20)
+- [x] Review of the fixes: restore keeps records still in use, search hides folders of single shares, member lists sort in German order like the screen. Last review found nothing.
 
 ## Not built (Ausbau in the plan)
 
