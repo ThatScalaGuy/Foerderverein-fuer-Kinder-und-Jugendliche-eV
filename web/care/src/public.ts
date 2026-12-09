@@ -32,6 +32,7 @@ interface Holiday extends Period {
   zeiten: string[]
   warteliste: boolean
   letzter_tag: string
+  bestaetigung_per_link?: boolean
 }
 interface Overview {
   offen: Period[]
@@ -213,6 +214,8 @@ interface BookingResult {
   buchungsnummer: string
   tage: string[]
   warteliste?: string[]
+  vorlaeufig?: boolean
+  bestaetigen_bis?: string
 }
 
 class BtHolidayForm extends Form {
@@ -315,11 +318,13 @@ class BtHolidayForm extends Form {
       default:
         body = html`<bt-ergebnis>
           <div class="result">
-            <h2>${this.result!.tage.length ? 'Zusage' : 'Auf der Warteliste'}</h2>
+            <h2>${this.result!.vorlaeufig ? 'Bitte bestätigen' : this.result!.tage.length ? 'Zusage' : 'Auf der Warteliste'}</h2>
             <p>Buchungsnummer</p><p class="number">${this.result!.buchungsnummer}</p>
             ${this.result!.tage.length ? html`<p>Zugesagt: ${this.result!.tage.map(weekdayDay).join(', ')}</p>` : nothing}
             ${this.result!.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result!.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
-            <p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>
+            ${this.result!.vorlaeufig
+              ? html`<p><strong>Die Plätze sind nur reserviert.</strong> Bitte bestätigen Sie die Buchung über den Link in der E-Mail bis ${instant(this.result!.bestaetigen_bis)}. Ohne Bestätigung verfallen die Plätze.</p>`
+              : html`<p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>`}
           </div></bt-ergebnis>
           <p class="buttons"><button type="button" class="primary" @click=${() => { this.result = null; this.full = []; this.sibling(1); void this.reload() }}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
     }
@@ -337,6 +342,32 @@ class BtHolidayForm extends Form {
   }
 }
 
+/** bt-bestaetigen confirms a held booking. The token comes from the URL fragment; a mail scanner that
+ * opens the link sends nothing, because confirming needs the click. */
+class BtConfirm extends Page {
+  token = location.hash.slice(1)
+  result: BookingResult | null = null
+  async load() {}
+  view() {
+    if (this.result)
+      return html`<h1>Buchung bestätigt</h1><div class="result"><p>Buchungsnummer</p><p class="number">${this.result.buchungsnummer}</p>
+        ${this.result.tage.length ? html`<p>Zugesagt: ${this.result.tage.map(weekdayDay).join(', ')}</p>` : nothing}
+        ${this.result.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
+        <p>Sie erhalten eine Bestätigung per E-Mail.</p></div>`
+    if (!this.token) return html`<h1>Buchung bestätigen</h1><fv-meldung kind="fehler">Der Link ist unvollständig. Bitte öffnen Sie den Link aus der E-Mail.</fv-meldung>`
+    return html`<h1>Buchung bestätigen</h1>
+      <p>Mit dem Klick wird Ihre Ferienbuchung verbindlich.</p>
+      <p class="buttons"><button class="primary" ?disabled=${this.busy} @click=${() => this.act(async () => {
+        try {
+          this.result = await api.post<BookingResult>('/ferien/bestaetigung', { token: this.token })
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 404) throw new ApiError(404, e.code, 'Der Link ist ungültig. Bitte prüfen Sie, ob Sie den vollständigen Link aus der E-Mail geöffnet haben.')
+          throw e
+        }
+      }, '', false)}>Buchung bestätigen</button></p>`
+  }
+}
+
 class FvPrivacy extends Page {
   text: Text | null = null
   async load() {
@@ -349,7 +380,7 @@ class FvPrivacy extends Page {
 
 for (const [n, c] of [
   ['bt-start', BtStart], ['bt-liste', BtList], ['bt-mittag-formular', BtLunchForm], ['bt-ferien-formular', BtHolidayForm],
-  ['fv-datenschutz', FvPrivacy], ['bt-ergebnis', class extends HTMLElement {}],
+  ['fv-datenschutz', FvPrivacy], ['bt-ergebnis', class extends HTMLElement {}], ['bt-bestaetigen', BtConfirm],
 ] as const)
   customElements.define(n, c)
 
@@ -358,6 +389,7 @@ startPublic('Betreuung · Förderverein', [
   { path: '/mittag', render: () => html`<bt-liste kind="mittag"></bt-liste>` },
   { path: '/mittag/:slug', render: (p) => html`<bt-mittag-formular .slug=${p.slug}></bt-mittag-formular>` },
   { path: '/ferien', render: () => html`<bt-liste kind="ferien"></bt-liste>` },
+  { path: '/ferien/bestaetigen', render: () => html`<bt-bestaetigen></bt-bestaetigen>` },
   { path: '/ferien/:slug', render: (p) => html`<bt-ferien-formular .slug=${p.slug}></bt-ferien-formular>` },
   { path: '/datenschutz', render: () => html`<fv-datenschutz></fv-datenschutz>` },
 ])

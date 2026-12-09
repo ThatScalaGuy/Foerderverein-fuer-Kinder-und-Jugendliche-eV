@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Route } from '@playwright/test'
 import { mockApi, noSideScroll, text } from './mock'
 
 const period = {
@@ -104,4 +104,21 @@ test('full days are selectable only after choosing the waitlist', async ({ page 
   await page.getByLabel(/Volle Tage auf die Warteliste setzen/).uncheck()
   await expect(full).not.toBeChecked()
   await expect(full).toBeDisabled()
+})
+
+test('confirmation link: opening the page sends nothing, the click confirms', async ({ page }) => {
+  const sent: unknown[] = []
+  await mockApi(page, {
+    'POST /ferien/bestaetigung': (route: Route, body: unknown) => {
+      sent.push(body)
+      return route.fulfill({ json: { buchungsnummer: 'AB12CD34', tage: ['2027-03-29'], vorlaeufig: false } })
+    },
+  })
+  await page.goto('/ferien/bestaetigen#token-abcdefghijklmnopqrstuvwxyz')
+  await expect(page.getByRole('button', { name: 'Buchung bestätigen' })).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await page.getByRole('button', { name: 'Buchung bestätigen' }).click()
+  await expect(page.getByRole('heading', { name: 'Buchung bestätigt' })).toBeVisible()
+  await expect(page.getByText('AB12CD34')).toBeVisible()
+  expect(sent).toEqual([{ token: 'token-abcdefghijklmnopqrstuvwxyz' }])
 })

@@ -100,6 +100,21 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		return e.JSON(201, res)
 	}))
 
+	pub.POST("/ferien/bestaetigung", web.H(func(e *core.RequestEvent) error {
+		var in struct {
+			Token string `json:"token"`
+		}
+		if err := web.Read(e, &in); err != nil {
+			return err
+		}
+		res, err := domainOf(s).Holiday.Confirm(s.App, in.Token)
+		if err != nil {
+			return err
+		}
+		res.ID = ""
+		return e.JSON(200, res)
+	}))
+
 	registerInternal(s, in)
 }
 
@@ -119,6 +134,7 @@ func publicPeriod(s *app.Service, p *core.Record) map[string]any {
 	m := period.JSON(p)
 	m["zeiten"] = holiday.PeriodEndTimes(p)
 	m["warteliste"] = p.GetBool("waitlist")
+	m["bestaetigung_per_link"] = p.GetBool("confirm_by_link")
 	m["offen"] = period.AcceptsPublic(p, s.Clock())
 	m["datenschutz"], _ = texts.Current(s.App, TextPrivacy, s.Clock())
 	m["hinweis_text"], _ = texts.Current(s.App, TextHolidayNotice, s.Clock())

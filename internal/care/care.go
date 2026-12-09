@@ -59,6 +59,7 @@ func domainOf(s *app.Service) *Domain {
 		Lunch:   &lunch.Lunch{Outbox: s.Outbox, Clock: s.Clock, Notify: s.Config.Notify},
 		Holiday: holiday.New(s.Outbox, s.Clock, s.Config.Notify),
 	}
+	d.Holiday.BaseURL = s.Config.BaseURL
 	s.App.Store().Set("fvCareDomain", d)
 	return d
 }
@@ -72,7 +73,7 @@ func Definition() app.Definition {
 		Name:       "fv-betreuung",
 		Roles:      []string{RoleTeam, RoleLead},
 		OpsRoles:   lead,
-		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}},
+		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}, {Name: "0005_care_confirm.go", Up: migrateConfirm}},
 		UI:         careui.Files(),
 		Templates:  templates,
 		TextKeys:   []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},
@@ -102,6 +103,11 @@ func jobs(s *app.Service) error {
 		}
 	}
 	s.App.Cron().MustAdd("fvCareNightly", "5 0 * * *", nightly)
+	s.App.Cron().MustAdd("fvCareExpireHolds", "*/5 * * * *", func() {
+		if _, err := domainOf(s).Holiday.ExpireUnconfirmed(s.App); err != nil {
+			s.App.Logger().Error("expiring unconfirmed bookings failed", "error", err.Error())
+		}
+	})
 	nightly()
 	return nil
 }
@@ -115,6 +121,26 @@ Buchungsnummer: {{.number}}
 {{end}}{{if .waitlist}}Auf der Warteliste: {{.waitlist}} (noch keine Zusage)
 {{end}}
 Für Änderungen und Stornierungen schreiben Sie bitte unter Angabe der Buchungsnummer an {{.contact}}.
+
+Förderverein für Kinder und Jugendliche`},
+	"holiday_pending": {Subject: "Ferienbetreuung: Bitte bestätigen Sie die Buchung {{.number}}", Body: `Guten Tag,
+
+Ihre Anmeldung zur Ferienbetreuung „{{.period}}“ ist eingegangen.
+Buchungsnummer: {{.number}}
+{{if .days}}Reservierte Tage: {{.days}}
+{{end}}{{if .waitlist}}Auf der Warteliste: {{.waitlist}}
+{{end}}
+Die Plätze sind bis {{.until}} Uhr für Sie reserviert. Bitte bestätigen Sie die Buchung bis dahin über diesen Link:
+{{.link}}
+
+Ohne Bestätigung verfallen die Plätze. Haben Sie nicht gebucht, können Sie diese Mail ignorieren.
+
+Förderverein für Kinder und Jugendliche`},
+	"holiday_expired": {Subject: "Ferienbetreuung: Buchung {{.number}} verfallen", Body: `Guten Tag,
+
+die Buchung {{.number}} wurde nicht rechtzeitig bestätigt. Die reservierten Plätze sind wieder frei.
+
+Rückfragen an {{.contact}}.
 
 Förderverein für Kinder und Jugendliche`},
 	"holiday_cancelled": {Subject: "Ferienbetreuung: Storno {{.number}}", Body: `Guten Tag,

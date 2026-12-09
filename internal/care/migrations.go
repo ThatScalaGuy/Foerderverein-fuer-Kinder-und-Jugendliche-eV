@@ -92,3 +92,22 @@ func migrateCollections(app core.App) error {
 }
 
 func ptr(f float64) *float64 { return &f }
+
+// migrateConfirm adds confirmation by link: a hold time per period, the token hash per booking.
+func migrateConfirm(app core.App) error {
+	periods, err := app.FindCollectionByNameOrId("holiday_periods")
+	if err != nil {
+		return err
+	}
+	periods.Fields.Add(&core.NumberField{Name: "hold_hours", OnlyInt: true, Min: ptr(0), Max: ptr(168)})
+	if err := app.Save(periods); err != nil {
+		return err
+	}
+	bookings, err := app.FindCollectionByNameOrId("holiday_bookings")
+	if err != nil {
+		return err
+	}
+	bookings.Fields.Add(&core.TextField{Name: "confirm_hash", Max: 64}, schema.Instant("confirm_until"), schema.Instant("confirmed_at"))
+	schema.Index(bookings, true, "confirm_hash", "confirm_hash != ''")
+	return app.Save(bookings)
+}

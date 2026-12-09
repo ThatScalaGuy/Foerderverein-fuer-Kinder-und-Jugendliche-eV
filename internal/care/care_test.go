@@ -370,3 +370,73 @@ func TestNewPeriodAndSchoolYearReturnEmptyLists(t *testing.T) {
 		t.Fatalf("school year: %s", y)
 	}
 }
+
+// With confirmation by link, a form booking holds its places; only the mailed link makes it final,
+// and an unconfirmed booking frees its places after the hold time.
+func TestConfirmByLink(t *testing.T) {
+	f := setup(t, 1, 1)
+	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 0}, &f.lead).Expect(t, 422)
+	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 24}, &f.lead).Expect(t, 200)
+	if _, err := f.env.S.Outbox.Run(f.env.App); err != nil {
+		t.Fatal(err)
+	}
+	mailToken := func() string {
+		if _, err := f.env.S.Outbox.Run(f.env.App); err != nil {
+			t.Fatal(err)
+		}
+		m := f.env.Mail.Sent[len(f.env.Mail.Sent)-1]
+		_, tok, ok := strings.Cut(m.Text, "/ferien/bestaetigen#")
+		if !ok {
+			t.Fatal(m.Text)
+		}
+		return strings.Fields(tok)[0]
+	}
+
+	r := f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "Anna", f.days[:1], "12:00"), nil).Expect(t, 201).JSON(t)
+	if r["vorlaeufig"] != true || r["bestaetigen_bis"] == nil {
+		t.Fatal(r)
+	}
+	tok := mailToken()
+	if strings.Contains(string(f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "Anna", f.days[:1], "12:00"), nil).Body), tok) {
+		t.Fatal("token in response")
+	}
+	// The held place counts as occupied.
+	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(2), "Ben", f.days[:1], "12:00"), nil).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok + "x"}, nil).Expect(t, 404)
+	c := f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok}, nil).Expect(t, 200).JSON(t)
+	if c["vorlaeufig"] == true || len(c["tage"].([]any)) != 1 {
+		t.Fatal(c)
+	}
+	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok}, nil).Expect(t, 200) // second click
+
+	// Staff entries need no link.
+	s := f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen", booking(key(3), "Cem", f.days[1:], "12:00"), &f.team).Expect(t, 201).JSON(t)
+	if s["vorlaeufig"] == true {
+		t.Fatal(s)
+	}
+	f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+s["id"].(string)+"/storno", map[string]any{"tage": f.days[1:]}, &f.team)
+
+	// Not confirmed in time: the place is free again, and the old link no longer works.
+	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(4), "Dora", f.days[1:], "12:00"), nil).Expect(t, 201)
+	tok2 := mailToken()
+	if got := f.free(t); got[1] != 0 {
+		t.Fatal(got)
+	}
+	d := care.DomainOf(f.env.S)
+	f.env.Now = now.Add(23 * time.Hour)
+	if n, _ := d.Holiday.ExpireUnconfirmed(f.env.App); n != 0 {
+		t.Fatal("expired too early")
+	}
+	f.env.Now = now.Add(25 * time.Hour)
+	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok2}, nil).Expect(t, 409)
+	if n, err := d.Holiday.ExpireUnconfirmed(f.env.App); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	if n, _ := d.Holiday.ExpireUnconfirmed(f.env.App); n != 0 {
+		t.Fatal("expired twice")
+	}
+	if got := f.free(t); got[1] != 1 {
+		t.Fatal(got)
+	}
+	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok2}, nil).Expect(t, 404)
+}

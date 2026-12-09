@@ -58,6 +58,7 @@ export class BtPeriod extends Page {
   p: Holiday | null = null
   f: Record<string, string> = {}
   waitlist = false
+  byLink = false
   specs: DaySpec[] = []
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
@@ -65,8 +66,9 @@ export class BtPeriod extends Page {
     const p = (this.p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`))
     this.reminder = { zielgruppe: p.erinnerung.zielgruppe, tage_vorher: p.erinnerung.tage_vorher || 3 }
     if (isLead()) this.groups = await loadGroups()
-    this.f = { bezeichnung: p.bezeichnung, von: localInput(p.anmeldung_von), bis: localInput(p.anmeldung_bis), hinweis: p.hinweis, zeiten: p.zeiten.join(', ') }
+    this.f = { bezeichnung: p.bezeichnung, von: localInput(p.anmeldung_von), bis: localInput(p.anmeldung_bis), hinweis: p.hinweis, zeiten: p.zeiten.join(', '), halte: String(p.haltezeit_stunden) }
     this.waitlist = p.warteliste
+    this.byLink = p.bestaetigung_per_link
     this.specs = p.tage.map((d) => ({ datum: d.datum, kapazitaet: String(d.kapazitaet), zeiten: d.zeiten.join(', ') === p.zeiten.join(', ') ? '' : d.zeiten.join(', ') }))
   }
   hasData() {
@@ -91,7 +93,8 @@ export class BtPeriod extends Page {
         ? html`<h2>Einstellungen</h2>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ferien/zeitraeume/${p.id}`, {
             bezeichnung: this.f.bezeichnung, hinweis: this.f.hinweis, anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis),
-            zeiten: this.times(this.f.zeiten), warteliste: this.waitlist, erinnerung: this.reminder }), 'Gespeichert.') }}>
+            zeiten: this.times(this.f.zeiten), warteliste: this.waitlist, erinnerung: this.reminder,
+            bestaetigung_per_link: this.byLink, haltezeit_stunden: Number(this.f.halte) }), 'Gespeichert.') }}>
             <fv-feld label="Bezeichnung" required .value=${this.f.bezeichnung} .error=${this.fe('bezeichnung')} @input=${inp('bezeichnung')}></fv-feld>
             <div class="row">
               <fv-feld label="Anmeldung ab" type="datetime-local" .value=${this.f.von} @input=${inp('von')}></fv-feld>
@@ -99,6 +102,9 @@ export class BtPeriod extends Page {
             </div>
             <fv-feld label="Abholzeiten" hint="durch Komma getrennt, z. B. 12:00, 14:00, 16:00" .value=${this.f.zeiten} .error=${this.fe('zeiten')} @input=${inp('zeiten')}></fv-feld>
             <label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => (this.waitlist = (e.target as HTMLInputElement).checked)} /><span>Warteliste für volle Tage anbieten</span></label>
+            <label class="check"><input type="checkbox" .checked=${this.byLink} @change=${(e: Event) => { this.byLink = (e.target as HTMLInputElement).checked; this.requestUpdate() }} /><span>Buchungen aus dem Formular per Link bestätigen lassen</span></label>
+            ${this.byLink ? html`<fv-feld label="Plätze reserviert für (Stunden)" type="number" min="1" max="168" .value=${this.f.halte} .error=${this.fe('haltezeit_stunden')} @input=${inp('halte')}
+              hint="Ohne Bestätigung in dieser Zeit verfallen die Plätze."></fv-feld>` : nothing}
             <fv-feld label="Hinweis" type="textarea" .value=${this.f.hinweis} @input=${inp('hinweis')}></fv-feld>
             ${reminderFields(this.reminder, this.groups, (k) => this.fe(k))}
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
@@ -166,6 +172,7 @@ interface BookingRow {
   plaetze: Place[]
   moegliche_doppelbuchung: boolean
   eingang: string
+  unbestaetigt?: boolean
 }
 
 export class BtBookings extends Page {
@@ -194,7 +201,7 @@ export class BtBookings extends Page {
       ...(isLead() ? [{ key: 'm', label: '', sort: false, render: (b: BookingRow) => html`<input type="checkbox" aria-label="markieren" .checked=${this.marked.has(b.id)}
           @change=${(e: Event) => { (e.target as HTMLInputElement).checked ? this.marked.add(b.id) : this.marked.delete(b.id); this.requestUpdate() }} />` }] : []),
       { key: 'buchungsnummer', label: 'Nummer', render: (b) => html`<a href=${`/intern/ferien/${this.slug}/buchungen/${b.id}`}>${b.buchungsnummer}</a>`, value: (b) => b.buchungsnummer },
-      { key: 'nachname', label: 'Kind', value: (b) => `${b.nachname}, ${b.vorname}`, render: (b) => html`${b.nachname}, ${b.vorname}${b.moegliche_doppelbuchung ? html` <strong class="full" title="gleiches Kind mehrfach gebucht">mögliche Doppelbuchung</strong>` : nothing}` },
+      { key: 'nachname', label: 'Kind', value: (b) => `${b.nachname}, ${b.vorname}`, render: (b) => html`${b.nachname}, ${b.vorname}${b.moegliche_doppelbuchung ? html` <strong class="full" title="gleiches Kind mehrfach gebucht">mögliche Doppelbuchung</strong>` : nothing}${b.unbestaetigt ? html` <em>noch nicht bestätigt</em>` : nothing}` },
       { key: 'klasse', label: 'Klasse' },
       { key: 'plaetze', label: 'Tage', value: (b) => b.plaetze.map((x) => `${weekdayDay(x.datum)} ${x.ende}${x.status !== 'belegt' ? ` (${placeStatus[x.status]})` : ''}`).join(', ') },
       { key: 'kontakt', label: 'Kontakt', value: (b) => `${b.kontakt} ${b.telefon}` },

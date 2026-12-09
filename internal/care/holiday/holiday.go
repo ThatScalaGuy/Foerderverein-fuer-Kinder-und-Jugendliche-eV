@@ -33,6 +33,8 @@ type Holiday struct {
 	Outbox *outbox.Outbox
 	Clock  clock.Clock
 	Notify string // mailbox of the care lead
+	// BaseURL of the service, for the confirmation link.
+	BaseURL string
 	// Burst: more than BurstMax form bookings in BurstWindow send a notice to the lead.
 	BurstMax    int
 	BurstWindow time.Duration
@@ -86,6 +88,9 @@ type Result struct {
 	BookingNumber string   `json:"buchungsnummer"`
 	Days          []string `json:"tage"`
 	Waitlist      []string `json:"warteliste,omitempty"`
+	// Pending: the places are held until ConfirmUntil and need the link in the mail.
+	Pending      bool       `json:"vorlaeufig,omitempty"`
+	ConfirmUntil *time.Time `json:"bestaetigen_bis,omitempty"`
 }
 
 // FindPeriod accepts slug or id.
@@ -293,6 +298,13 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 		b.Set("period", p.Id)
 		b.Set("request_key", in.RequestKey)
 		b.Set("content_hash", hash)
+		token := ""
+		if team == nil && p.GetBool("confirm_by_link") {
+			var th string
+			token, th = newToken()
+			b.Set("confirm_hash", th)
+			b.Set("confirm_until", holdUntil(p, now))
+		}
 		for range 5 {
 			nr := bookingNumber()
 			if n, _ := tx.CountRecords("holiday_bookings", dbx.HashExp{"booking_number": nr}); n == 0 {
@@ -328,11 +340,20 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 		}
 		sort.Strings(res.Days)
 		sort.Strings(res.Waitlist)
-		if err := h.Outbox.Add(tx, outbox.Job{
+		job := outbox.Job{
 			Key: "holiday:" + b.Id + ":confirmed", Recipient: b.GetString("contact1_email"), Template: "holiday_confirmed",
 			Data:         map[string]any{"number": res.BookingNumber, "period": p.GetString("title"), "days": formatDays(res.Days), "waitlist": formatDays(res.Waitlist), "contact": h.Notify},
 			Confirmation: team == nil,
-		}); err != nil {
+		}
+		if token != "" {
+			until := b.GetDateTime("confirm_until").Time()
+			res.Pending, res.ConfirmUntil = true, &until
+			// The token sits in the fragment: it never reaches a server log, and the page asks for a click.
+			job.Key, job.Template = "holiday:"+b.Id+":pending", "holiday_pending"
+			job.Data["link"] = h.BaseURL + "/ferien/bestaetigen#" + token
+			job.Data["until"] = until.In(clock.Berlin).Format("02.01.2006 15:04")
+		}
+		if err := h.Outbox.Add(tx, job); err != nil {
 			return err
 		}
 		if team != nil {
@@ -360,6 +381,10 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 
 func storedResult(app core.App, b *core.Record) Result {
 	res := Result{ID: b.Id, BookingNumber: b.GetString("booking_number")}
+	if pending(b) {
+		until := b.GetDateTime("confirm_until").Time()
+		res.Pending, res.ConfirmUntil = true, &until
+	}
 	var rows []struct {
 		Date   string `db:"date"`
 		Status string `db:"status"`

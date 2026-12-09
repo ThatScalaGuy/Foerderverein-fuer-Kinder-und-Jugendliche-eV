@@ -57,6 +57,8 @@ type periodBody struct {
 	Closed    *[]string            `json:"schliesstage"`
 	Ends2     *[]string            `json:"zeiten"`
 	Waitlist  *bool                `json:"warteliste"`
+	ByLink    *bool                `json:"bestaetigung_per_link"`
+	HoldHours *int                 `json:"haltezeit_stunden"`
 	Reminder  *reminderBody        `json:"erinnerung"`
 }
 
@@ -134,6 +136,13 @@ func (b periodBody) apply(a core.App, r *core.Record, isYear bool) ([]string, er
 		if b.Waitlist != nil {
 			set("waitlist", *b.Waitlist)
 		}
+		if b.ByLink != nil {
+			set("confirm_by_link", *b.ByLink)
+		}
+		if b.HoldHours != nil {
+			f.If(*b.HoldHours < 1 || *b.HoldHours > 168, "haltezeit_stunden", "ungueltig")
+			set("hold_hours", *b.HoldHours)
+		}
 	}
 	if b.Reminder != nil {
 		f.If(b.Reminder.Audience != "" && (b.Reminder.Days < 1 || b.Reminder.Days > 60), "erinnerung.tage_vorher", "ungueltig")
@@ -206,6 +215,8 @@ func periodJSON(s *app.Service, p *core.Record) map[string]any {
 	m := period.JSON(p)
 	m["zeiten"], m["warteliste"] = holiday.PeriodEndTimes(p), p.GetBool("waitlist")
 	m["erinnerung"] = reminderJSON(p)
+	m["bestaetigung_per_link"] = p.GetBool("confirm_by_link")
+	m["haltezeit_stunden"] = holiday.HoldHours(p)
 	days, _ := holiday.Days(s.App, p, true)
 	m["tage"] = days
 	return m

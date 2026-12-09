@@ -334,6 +334,7 @@ type BookingRow struct {
 	Places    []PlaceInfo `json:"plaetze"`
 	Duplicate bool        `json:"moegliche_doppelbuchung"`
 	Created   string      `json:"eingang"`
+	Pending   bool        `json:"unbestaetigt,omitempty"`
 }
 
 // PlaceInfo is one place of a booking.
@@ -363,6 +364,7 @@ type bookingJoin struct {
 	Phone     string `db:"Phone"`
 	Source    string `db:"Source"`
 	Created   string `db:"Created"`
+	Pending   bool   `db:"Pending"`
 	PlaceID   string `db:"PlaceID"`
 	DayID     string `db:"DayID"`
 	Date      string `db:"Date"`
@@ -376,7 +378,7 @@ func Bookings(app core.App, p *core.Record, flt Filter) ([]BookingRow, error) {
 	var rows []bookingJoin
 	err := app.DB().NewQuery(`SELECT b.id AS ID, b.booking_number AS Number, b.child_first_name AS FirstName, b.child_last_name AS LastName,
 		b.class AS Class, b.contact1_name AS Contact, b.contact1_email AS Email, b.contact1_phone AS Phone, b.source AS Source, b.created AS Created,
-		pl.id AS PlaceID, pl.day AS DayID, d.date AS Date, pl.end_time AS End, pl.status AS Status
+		(b.confirm_hash != '' AND b.confirmed_at = '') AS Pending, pl.id AS PlaceID, pl.day AS DayID, d.date AS Date, pl.end_time AS End, pl.status AS Status
 		FROM holiday_bookings b JOIN holiday_places pl ON pl.booking = b.id JOIN holiday_days d ON d.id = pl.day
 		WHERE b.period = {:p} ORDER BY b.child_last_name, b.child_first_name, b.id, d.date`).Bind(dbx.Params{"p": p.Id}).All(&rows)
 	if err != nil {
@@ -394,7 +396,7 @@ func Bookings(app core.App, p *core.Record, flt Filter) ([]BookingRow, error) {
 				created = strings.Replace(created[:19], " ", "T", 1) + "Z"
 			}
 			out = append(out, BookingRow{ID: r.ID, Number: r.Number, FirstName: r.FirstName, LastName: r.LastName, Class: r.Class,
-				Contact: r.Contact, Email: r.Email, Phone: r.Phone, Source: map[string]string{"form": "formular", "team": "team"}[r.Source], Created: created})
+				Contact: r.Contact, Email: r.Email, Phone: r.Phone, Source: map[string]string{"form": "formular", "team": "team"}[r.Source], Created: created, Pending: r.Pending})
 			i = len(out) - 1
 			idx[r.ID] = i
 		}

@@ -55,6 +55,8 @@ export interface DayInfo {
 export interface Holiday extends PeriodBase {
   zeiten: string[]
   warteliste: boolean
+  bestaetigung_per_link: boolean
+  haltezeit_stunden: number
   tage: DayInfo[]
 }
 
