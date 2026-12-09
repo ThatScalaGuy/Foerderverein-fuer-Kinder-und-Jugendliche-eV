@@ -1,0 +1,12 @@
+# Pocket ID keeps its database, signing keys and uploads in one directory.
+# It is copied while the service is stopped, so the SQLite file is consistent.
+[Unit]
+Description=Sicherung Pocket ID
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/fv/pocketid.restic.env
+ExecStartPre=/bin/systemctl stop pocket-id
+ExecStart=/opt/fv/bin/fv-backup.sh /var/lib/pocket-id/data
+ExecStopPost=/bin/systemctl start pocket-id
+Nice=10

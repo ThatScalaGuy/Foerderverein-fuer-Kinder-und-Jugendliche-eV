@@ -9,6 +9,7 @@ import (
 	"github.com/thatscalaguy/foerderverein/internal/platform/access"
 	"github.com/thatscalaguy/foerderverein/internal/platform/audit"
 	"github.com/thatscalaguy/foerderverein/internal/platform/clock"
+	"github.com/thatscalaguy/foerderverein/internal/platform/retention"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -132,8 +133,17 @@ func ReplaceRelatives(app core.App, memberID string, rs []Relative, who *access.
 		if _, err := tx.FindRecordById("members", memberID); err != nil {
 			return web.NotFound()
 		}
+		var old []string
+		if err := tx.DB().NewQuery("SELECT id FROM relatives WHERE member = {:m}").Bind(dbx.Params{"m": memberID}).Column(&old); err != nil {
+			return err
+		}
 		if _, err := tx.DB().NewQuery("DELETE FROM relatives WHERE member = {:m}").Bind(dbx.Params{"m": memberID}).Execute(); err != nil {
 			return err
+		}
+		for _, id := range old {
+			if err := retention.RecordManual(tx, "relatives", id); err != nil {
+				return err
+			}
 		}
 		if err := addRelatives(tx, memberID, rs); err != nil {
 			return err

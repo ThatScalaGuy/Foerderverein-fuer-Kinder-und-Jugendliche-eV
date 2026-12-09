@@ -1,7 +1,7 @@
 #!/bin/sh
 # fv-restore.sh SERVICE TARGET [SNAPSHOT]: restores the newest PocketBase backup of SERVICE into TARGET.
 # Run it on a test instance first. The restic settings come from /etc/fv/SERVICE.restic.env.
-# Afterwards: deletions are applied again and all sessions end. Check the data before you go live.
+# Afterwards: manual deletions are applied again, the deletion run runs and all sessions end. Check the data before you go live.
 set -eu
 svc=${1:?usage: fv-restore.sh SERVICE TARGET [SNAPSHOT]}
 target=${2:?usage: fv-restore.sh SERVICE TARGET [SNAPSHOT]}
@@ -40,6 +40,7 @@ mkdir -p "$target"
 unzip -q "$zip" -d "$target"
 
 "$bin" reapply-deletions --dir "$target"
+"$bin" run-retention --dir "$target"
 "$bin" end-sessions --dir "$target"
 if id "fv-$svc" >/dev/null 2>&1; then chown -R "fv-$svc:fv-$svc" "$target"; fi
 echo "done. Start a test instance on $target, check occupancy and samples, then switch over."

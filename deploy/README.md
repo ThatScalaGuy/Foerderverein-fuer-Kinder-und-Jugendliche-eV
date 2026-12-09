@@ -15,7 +15,7 @@ make build                                   # auf dem Build-Rechner oder aus de
 apt install restic unzip
 install -d -m 0755 /opt/fv/bin /etc/fv
 install -m 0755 bin/fv-betreuung /opt/fv/bin/
-install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh /opt/fv/bin/
+install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh deploy/backup/fv-pocketid-restore.sh /opt/fv/bin/
 useradd --system --no-create-home --shell /usr/sbin/nologin fv-betreuung
 install -m 0640 -g fv-betreuung deploy/env/betreuung.env.example /etc/fv/betreuung.env   # ausfüllen
 cp deploy/systemd/fv@.service deploy/systemd/fv-backup@.* /etc/systemd/system/
@@ -40,7 +40,12 @@ Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092
 
 - Jeder Dienst schreibt um 02:00 ein ZIP nach `/var/lib/fv-<dienst>/backups` (14 Stück).
 - `fv-backup@<dienst>.timer` kopiert diese Dateien um 03:00 mit restic auf getrennten Speicher. Jeder Dienst hat ein eigenes Repository und ein eigenes Passwort (`deploy/env/restic.env.example`).
-- Pocket ID: das ganze Datenverzeichnis sichern (Datenbank, Signaturschlüssel in `keys/`, Uploads), aber nicht im laufenden Betrieb. Eigener Timer um 03:30 mit `systemctl stop pocket-id`, `fv-backup.sh /var/lib/pocket-id/data`, `systemctl start pocket-id` (Pfad je nach Installation). Neue Anmeldungen sind dabei etwa eine Minute nicht möglich.
+- Pocket ID: `fv-pocketid-backup.timer` sichert um 03:30 das ganze Datenverzeichnis (Datenbank, Signaturschlüssel in `keys/`, Uploads). Der Dienst `pocket-id` steht dafür kurz still, damit die Datenbank konsistent ist; neue Anmeldungen sind etwa eine Minute nicht möglich. Liegt das Verzeichnis nicht unter `/var/lib/pocket-id/data`, den Pfad in der Unit und im Restore-Skript anpassen.
+  ```sh
+  install -m 0600 deploy/env/pocketid.restic.env.example /etc/fv/pocketid.restic.env   # ausfüllen
+  cp deploy/systemd/fv-pocketid-backup.* /etc/systemd/system/
+  systemctl daemon-reload && systemctl enable --now fv-pocketid-backup.timer
+  ```
 - Der Feldschlüssel `FV_FIELD_KEY` steht nur in `/etc/fv/mitglied.env`, nicht in der Sicherung. Ohne ihn sind die IBAN nicht lesbar.
 
 ## Wiederherstellung
@@ -50,7 +55,18 @@ fv-restore.sh betreuung /srv/test/fv-betreuung          # neuester Stand
 fv-restore.sh betreuung /srv/test/fv-betreuung 1a2b3c4d # bestimmter Snapshot
 ```
 
-Das Skript spielt die Sicherung in ein leeres Verzeichnis ein, wendet manuelle Löschungen erneut an und beendet alle Sitzungen. Danach eine Testinstanz auf dem Verzeichnis starten, Belegung und Stichproben prüfen, erst dann umschalten.
+Das Skript spielt die Sicherung in ein leeres Verzeichnis ein, wendet manuelle Löschungen (auch entzogene Freigaben) erneut an, lässt den Löschlauf laufen und beendet alle Sitzungen. Danach eine Testinstanz auf dem Verzeichnis starten, Belegung, Rechte und Stichproben prüfen, erst dann umschalten.
+
+Pocket ID:
+
+```sh
+fv-pocketid-restore.sh /srv/test/pocket-id   # neuester Stand
+systemctl stop pocket-id
+mv /var/lib/pocket-id/data /var/lib/pocket-id/data.alt && mv /srv/test/pocket-id /var/lib/pocket-id/data
+chown -R pocket-id:pocket-id /var/lib/pocket-id/data && systemctl start pocket-id
+```
+
+Danach in Pocket ID prüfen, ob Gruppenentzüge seit der Sicherung fehlen, und sie erneut entziehen. Mit dem alten Signaturschlüssel bleiben die Clients der Dienste gültig.
 
 ## Auslieferung
 

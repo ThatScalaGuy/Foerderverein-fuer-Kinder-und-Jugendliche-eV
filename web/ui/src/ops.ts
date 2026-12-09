@@ -290,8 +290,21 @@ export class FvMailingDetail extends Page {
   static properties = { ident: {} }
   declare ident: string
   m: Mailing | null = null
+  count: number | null = null
   async load() {
     this.m = await api.get<Mailing>(`/intern/sendungen/${this.ident}`)
+  }
+  /** confirm counts the recipients right before sending; a draft may be days old. */
+  private async confirmSend() {
+    this.count = null
+    this.querySelector<FvDialog>('#senden')?.show()
+    this.requestUpdate()
+    try {
+      this.count = (await api.get<{ anzahl: number }>(`/intern/sendungen/empfaenger?zielgruppe=${encodeURIComponent(this.m!.zielgruppe)}`)).anzahl
+    } catch {
+      this.count = -1
+    }
+    this.requestUpdate()
   }
   hasData() {
     return !!this.m
@@ -311,10 +324,11 @@ export class FvMailingDetail extends Page {
       ${draft
         ? html`<p class="buttons">
             <button type="button" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/intern/sendungen/${m.id}/test`), 'Testmail an Ihre Adresse gesendet.')}>Testversand an mich</button>
-            <button type="button" class="primary" ?disabled=${this.busy} @click=${() => this.querySelector<FvDialog>('#senden')?.show()}>Senden …</button>
+            <button type="button" class="primary" ?disabled=${this.busy} @click=${() => this.confirmSend()}>Senden …</button>
           </p>
           <fv-dialog id="senden" heading="Rundmail senden?">
-            <p>Die Empfänger werden jetzt ermittelt. Die Mail geht an jede Adresse genau einmal. Das lässt sich nicht zurücknehmen.</p>
+            <p><strong>${this.count === null ? 'Empfänger werden gezählt …' : this.count < 0 ? 'Die Empfänger lassen sich gerade nicht zählen.' : `Derzeit ${this.count} Empfänger.`}</strong></p>
+            <p>Beim Senden wird die Liste noch einmal ermittelt. Die Mail geht an jede Adresse genau einmal. Das lässt sich nicht zurücknehmen.</p>
             <p class="buttons"><button type="button" class="primary" @click=${async () => { this.querySelector<FvDialog>('#senden')?.close(); await this.act(() => api.post(`/intern/sendungen/${m.id}/senden`), 'Die Rundmail wird versendet.') }}>Jetzt senden</button>
             <button type="button" @click=${() => this.querySelector<FvDialog>('#senden')?.close()}>Abbrechen</button></p>
           </fv-dialog>`

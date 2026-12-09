@@ -148,11 +148,21 @@ func TestTrashSharesAndExport(t *testing.T) {
 
 	// Person share only for known persons.
 	f.env.Do("POST", "/api/v1/intern/freigaben", map[string]string{"ordner": sub, "art": "person", "empfaenger": "unbekannt", "recht": "lesen"}, &f.board).Expect(t, 422)
-	f.env.Do("POST", "/api/v1/intern/freigaben", map[string]string{"ordner": sub, "art": "person", "empfaenger": "aktion", "recht": "lesen"}, &f.board).Expect(t, 201)
+	share := f.env.Do("POST", "/api/v1/intern/freigaben", map[string]string{"ordner": sub, "art": "person", "empfaenger": "aktion", "recht": "lesen"}, &f.board).Expect(t, 201).JSON(t)
 	if r := f.env.Do("GET", "/api/v1/intern/ordner/"+sub, nil, &f.ag).Expect(t, 200).JSON(t); len(r["dokumente"].([]any)) != 1 {
 		t.Fatal(r)
 	}
 	f.env.Do("GET", "/api/v1/intern/personen?q=akt", nil, &f.ag).Expect(t, 403)
+	// A revoked share is noted, so a restore cannot bring it back.
+	f.env.Do("DELETE", "/api/v1/intern/freigaben/"+share["id"].(string), nil, &f.board).Expect(t, 204)
+	if n, _ := f.env.App.CountRecords("deleted"); n != 1 {
+		t.Fatal("revoked share not recorded", n)
+	}
+	f.env.Do("GET", "/api/v1/intern/verwaltung/freigaben", nil, &f.board).Expect(t, 403)
+	if all := f.env.Do("GET", "/api/v1/intern/verwaltung/freigaben", nil, &f.admin).Expect(t, 200).List(t); len(all) == 0 || all[0]["ziel"] == nil {
+		t.Fatal(all)
+	}
+	f.env.Do("POST", "/api/v1/intern/freigaben", map[string]string{"ordner": sub, "art": "person", "empfaenger": "aktion", "recht": "lesen"}, &f.board).Expect(t, 201)
 
 	// Rename moves the paths below.
 	f.env.Do("PATCH", "/api/v1/intern/ordner/"+f.protocols, map[string]string{"name": "Vorstand neu"}, &f.admin).Expect(t, 200)
@@ -169,7 +179,12 @@ func TestTrashSharesAndExport(t *testing.T) {
 	}
 	var names []string
 	for _, zf := range zr.File {
-		names = append(names, zf.Name)
+		if !strings.HasSuffix(zf.Name, "/") {
+			names = append(names, zf.Name)
+		}
+	}
+	if zr.File[0].Name != "Verein/" {
+		t.Fatal(zr.File[0].Name)
 	}
 	if strings.Join(names, ",") != "Verein/Vorstand neu/a.pdf,Verein/Vorstand neu/2027/b.pdf" {
 		t.Fatal(names)

@@ -14,6 +14,7 @@ import (
 	"github.com/thatscalaguy/foerderverein/internal/platform/audit"
 	"github.com/thatscalaguy/foerderverein/internal/platform/clock"
 	"github.com/thatscalaguy/foerderverein/internal/platform/outbox"
+	"github.com/thatscalaguy/foerderverein/internal/platform/retention"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -274,6 +275,9 @@ func SetDays(app core.App, p *core.Record, specs []DaySpec, who *access.Person) 
 				return web.Conflict("Der " + formatDays([]string{date}) + " hat Buchungen und kann nicht entfernt werden.")
 			}
 			if err := tx.Delete(d); err != nil {
+				return err
+			}
+			if err := retention.RecordManual(tx, "holiday_days", d.Id); err != nil {
 				return err
 			}
 		}

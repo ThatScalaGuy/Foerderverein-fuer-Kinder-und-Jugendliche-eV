@@ -18,6 +18,7 @@ import (
 	"github.com/thatscalaguy/foerderverein/internal/platform/app"
 	"github.com/thatscalaguy/foerderverein/internal/platform/audit"
 	"github.com/thatscalaguy/foerderverein/internal/platform/auth"
+	"github.com/thatscalaguy/foerderverein/internal/platform/retention"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -53,6 +54,16 @@ func (d docRow) json(right int) map[string]any {
 		"erstellt_von": d.By, "geaendert": d.Updated, "pfad": d.Path, "dateiname": d.Filename, "groesse": d.Size, "recht": rightAPI[right]}
 	if d.Deleted != "" {
 		m["geloescht_am"] = d.Deleted
+	}
+	return m
+}
+
+// jsonFor hides the folder of a document that is only shared on its own: the folder stays secret, like any 404.
+func (d docRow) jsonFor(r *rights, right int) map[string]any {
+	m := d.json(right)
+	if !r.admin && r.Folder(d.Folder) < Read {
+		delete(m, "ordner")
+		delete(m, "pfad")
 	}
 	return m
 }
@@ -135,7 +146,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 				lvl = Write
 			}
 			if lvl >= Read {
-				out = append(out, d.json(lvl))
+				out = append(out, d.jsonFor(r, lvl))
 			}
 		}
 		return out
@@ -171,10 +182,11 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 				return err
 			}
 			if len(rows) == 1 && r.Folder(rows[0].Folder) < Read {
-				sd = append(sd, rows[0].json(r.docs[id]))
+				sd = append(sd, rows[0].jsonFor(r, r.docs[id]))
 			}
 		}
-		recent, err := docs("WHERE d.deleted_at = '' ORDER BY d.updated DESC LIMIT 200", nil)
+		// Filter by rights before cutting, or someone with few rights would miss their own documents.
+		recent, err := docs("WHERE d.deleted_at = '' ORDER BY d.updated DESC", nil)
 		if err != nil {
 			return err
 		}
@@ -328,7 +340,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		if err != nil || len(rows) != 1 {
 			return err
 		}
-		out := rows[0].json(docRight(r, d))
+		out := rows[0].jsonFor(r, docRight(r, d))
 		vs, err := s.App.FindRecordsByFilter("versions", "document = {:d}", "-number", 0, 0, dbx.Params{"d": d.Id})
 		if err != nil {
 			return err
@@ -521,11 +533,15 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		like := "%" + escapeLike(q) + "%"
 		rows, err := docs(`WHERE d.deleted_at = '' AND (LOWER(d.title) LIKE {:q} ESCAPE '\' OR LOWER(d.tags) LIKE {:q} ESCAPE '\'
 			OR LOWER(f.path) LIKE {:q} ESCAPE '\' OR EXISTS (SELECT 1 FROM versions x WHERE x.document = d.id AND LOWER(x.filename) LIKE {:q} ESCAPE '\'))
-			ORDER BY d.updated DESC LIMIT 500`, dbx.Params{"q": like})
+			ORDER BY d.updated DESC`, dbx.Params{"q": like})
 		if err != nil {
 			return err
 		}
-		return e.JSON(200, visibleDocs(r, rows))
+		hits := visibleDocs(r, rows)
+		if len(hits) > 500 {
+			hits = hits[:500]
+		}
+		return e.JSON(200, hits)
 	})
 	in.GET("/papierkorb", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
@@ -573,12 +589,23 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		out := []map[string]any{}
 		for _, x := range recs {
-			m := map[string]any{"id": x.Id, "art": map[string]string{"group": "gruppe", "person": "person"}[x.GetString("kind")],
-				"empfaenger": x.GetString("recipient"), "recht": rightAPI[rightLevel[x.GetString("right")]], "erteilt_von": x.GetString("granted_by")}
-			if x.GetString("kind") == "person" {
-				if pr, err := s.App.FindFirstRecordByData("people", "sub", x.GetString("recipient")); err == nil {
-					m["name"] = pr.GetString("name")
-				}
+			out = append(out, shareJSON(s.App, x))
+		}
+		return e.JSON(200, out)
+	})
+	// All shares with their target, so a staff change can remove a person's single shares in one place.
+	in.GET("/verwaltung/freigaben", []string{RoleAdmin}, func(e *core.RequestEvent, p *access.Person) error {
+		recs, err := s.App.FindRecordsByFilter("shares", "id != ''", "kind,recipient", 0, 0)
+		if err != nil {
+			return err
+		}
+		out := []map[string]any{}
+		for _, x := range recs {
+			m := shareJSON(s.App, x)
+			if f, err := s.App.FindRecordById("folders", x.GetString("folder")); err == nil {
+				m["ordner"], m["ziel"] = f.Id, f.GetString("path")
+			} else if d, err := s.App.FindRecordById("documents", x.GetString("document")); err == nil {
+				m["dokument"], m["ziel"] = d.Id, d.GetString("title")
 			}
 			out = append(out, m)
 		}
@@ -661,6 +688,10 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 			if err := tx.Delete(x); err != nil {
 				return err
 			}
+			// A restore must not bring a revoked share back.
+			if err := retention.RecordManual(tx, "shares", x.Id); err != nil {
+				return err
+			}
 			return audit.Log(tx, p, "freigabe_entzogen", "shares", x.Id)
 		})
 		if err != nil {
@@ -712,6 +743,18 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": root.GetString("name") + ".zip"}))
 		e.Response.WriteHeader(200)
 		zw := zip.NewWriter(e.Response)
+		// Folder entries first, so empty folders survive a move to another system.
+		var paths []string
+		if err := s.App.DB().NewQuery(`SELECT path FROM folders WHERE path = {:p} OR path LIKE {:like} ESCAPE '\' ORDER BY path`).
+			Bind(dbx.Params{"p": rootPath, "like": escapeLike(rootPath) + "/%"}).Column(&paths); err != nil {
+			return err
+		}
+		for _, fp := range paths {
+			rel := strings.TrimPrefix(strings.TrimPrefix(fp, rootPath), "/")
+			if _, err := zw.Create(path.Join(root.GetString("name"), rel) + "/"); err != nil {
+				return err
+			}
+		}
 		used := map[string]int{}
 		for _, d := range rows {
 			v, err := s.App.FindFirstRecordByFilter("versions", "document = {:d} && number = {:n}", dbx.Params{"d": d.ID, "n": d.Current})
@@ -740,4 +783,15 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return zw.Close()
 	})
+}
+
+func shareJSON(app core.App, x *core.Record) map[string]any {
+	m := map[string]any{"id": x.Id, "art": map[string]string{"group": "gruppe", "person": "person"}[x.GetString("kind")],
+		"empfaenger": x.GetString("recipient"), "recht": rightAPI[rightLevel[x.GetString("right")]], "erteilt_von": x.GetString("granted_by")}
+	if x.GetString("kind") == "person" {
+		if pr, err := app.FindFirstRecordByData("people", "sub", x.GetString("recipient")); err == nil {
+			m["name"] = pr.GetString("name")
+		}
+	}
+	return m
 }

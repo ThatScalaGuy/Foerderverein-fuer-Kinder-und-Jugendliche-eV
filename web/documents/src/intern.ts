@@ -21,13 +21,13 @@ interface Folder {
 }
 interface Doc {
   id: string
-  ordner: string
+  ordner?: string // missing when only the document is shared
   titel: string
   schlagworte: string
   aktuelle_version: number
   erstellt_von: string
   geaendert: string
-  pfad: string
+  pfad?: string
   dateiname: string
   groesse: number
   recht: string
@@ -247,7 +247,7 @@ class DkDocument extends Page {
     const d = this.d!
     const write = d.recht === 'schreiben'
     const href = (n: number) => `/api/v1/intern/dokumente/${d.id}/versionen/${n}/inhalt`
-    return html`<nav class="path" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a> / <a href=${`/intern/ordner/${d.ordner}`}>${d.pfad}</a></nav>
+    return html`<nav class="path" aria-label="Ordnerpfad"><a href="/intern/">Dokumente</a>${d.ordner ? html` / <a href=${`/intern/ordner/${d.ordner}`}>${d.pfad}</a>` : ' / Einzeln freigegeben'}</nav>
       <h1>${d.titel}</h1>
       ${d.geloescht_am ? html`<fv-meldung kind="fehler">Dieses Dokument liegt im Papierkorb.</fv-meldung>` : nothing}
       <dl class="details"><dt>Aktuelle Version</dt><dd>${d.aktuelle_version}: ${d.dateiname} (${bytes(d.groesse)})</dd>
@@ -352,7 +352,39 @@ class DkTrash extends Page {
   }
 }
 
+interface AdminShare {
+  id: string
+  art: string
+  empfaenger: string
+  name?: string
+  recht: string
+  ordner?: string
+  dokument?: string
+  ziel?: string
+}
+
+/** dk-verwaltung lists every share. On a staff change, remove the person's single shares here. */
+class DkAdmin extends Page {
+  rows: AdminShare[] = []
+  async load() {
+    this.rows = await api.get<AdminShare[]>('/intern/verwaltung/freigaben')
+  }
+  view() {
+    return html`<h1>Verwaltung</h1>
+      <p><a href="/intern/betrieb">Betrieb</a> (Speicherbelegung, Sicherung, Löschläufe) · Ordnerexport auf der Seite eines Bereichs.</p>
+      <h2>Alle Freigaben</h2>
+      <p class="hint">Bei einem Personalwechsel die Gruppe in Pocket ID entziehen und hier die Einzelfreigaben der Person entfernen.</p>
+      <fv-tabelle filter empty="Keine Freigaben." .columns=${[
+        { key: 'empfaenger', label: 'Empfänger', value: (x: AdminShare) => `${x.name ?? x.empfaenger} (${x.art})` },
+        { key: 'ziel', label: 'Ordner oder Dokument', render: (x: AdminShare) => html`<a href=${x.ordner ? `/intern/ordner/${x.ordner}` : `/intern/dokumente/${x.dokument}`}>${x.ziel ?? ''}</a>` },
+        { key: 'recht', label: 'Recht' },
+        { key: 'x', label: '', sort: false, render: (x: AdminShare) => html`<button type="button" class="danger" @click=${() => confirm('Freigabe entziehen?') && this.act(() => api.del(`/intern/freigaben/${x.id}`), 'Freigabe entzogen.')}>Entziehen</button>` },
+      ] as Column<AdminShare>[]} .rows=${this.rows}></fv-tabelle>`
+  }
+}
+
 for (const [n, c] of [
+  ['dk-verwaltung', DkAdmin],
   ['dk-start', DkStart], ['dk-suche', DkSearch], ['dk-suchergebnis', DkSearchResult], ['dk-ordner', DkFolder], ['dk-hochladen', DkUpload],
   ['dk-dokument', DkDocument], ['dk-freigaben', DkShares], ['dk-papierkorb', DkTrash],
 ] as const)
@@ -364,6 +396,7 @@ void startIntern(
   [
     { href: '/intern/', label: 'Dokumente' },
     { href: '/intern/papierkorb', label: 'Papierkorb' },
+    { href: '/intern/verwaltung', label: 'Verwaltung', roles: [ADMIN] },
     { href: '/intern/betrieb', label: 'Betrieb', roles: [ADMIN] },
   ],
   [
@@ -372,6 +405,7 @@ void startIntern(
     { path: '/intern/ordner/:fid', render: (p) => html`<dk-ordner .fid=${p.fid}></dk-ordner>` },
     { path: '/intern/dokumente/:did', render: (p) => html`<dk-dokument .did=${p.did}></dk-dokument>` },
     { path: '/intern/papierkorb', render: () => html`<dk-papierkorb></dk-papierkorb>` },
+    { path: '/intern/verwaltung', render: () => html`<dk-verwaltung></dk-verwaltung>` },
     ...opsRoutes(false, false),
   ],
   [SIGNED_IN],

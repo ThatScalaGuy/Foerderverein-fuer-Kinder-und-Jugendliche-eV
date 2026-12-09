@@ -18,6 +18,7 @@ import (
 
 	"github.com/thatscalaguy/foerderverein/internal/platform/access"
 	"github.com/thatscalaguy/foerderverein/internal/platform/audit"
+	"github.com/thatscalaguy/foerderverein/internal/platform/retention"
 	"github.com/thatscalaguy/foerderverein/internal/platform/web"
 )
 
@@ -287,6 +288,9 @@ func DeleteFolder(app core.App, id string, who *access.Person) error {
 			return web.Conflict("Der Ordner ist nicht leer. Auch Dokumente im Papierkorb zählen.")
 		}
 		if err := tx.Delete(f); err != nil {
+			return err
+		}
+		if err := retention.RecordManual(tx, "folders", id); err != nil {
 			return err
 		}
 		return audit.Log(tx, who, "ordner_geloescht", "folders", id)

@@ -228,6 +228,16 @@ func Main(def Definition) {
 		},
 	})
 	pb.RootCmd.AddCommand(&cobra.Command{
+		Use:   "run-retention",
+		Short: "Run the deletion run now (after a restore, before go-live)",
+		RunE: func(*cobra.Command, []string) error {
+			if err := pb.RunAllMigrations(); err != nil {
+				return err
+			}
+			return s.Retention.Run(pb)
+		},
+	})
+	pb.RootCmd.AddCommand(&cobra.Command{
 		Use:   "end-sessions",
 		Short: "Delete all staff sessions (after a restore)",
 		RunE: func(*cobra.Command, []string) error {
