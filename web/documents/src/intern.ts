@@ -253,6 +253,9 @@ class DkDocument extends Page {
       <dl class="details"><dt>Aktuelle Version</dt><dd>${d.aktuelle_version}: ${d.dateiname} (${bytes(d.groesse)})</dd>
         ${d.schlagworte ? html`<dt>Schlagworte</dt><dd>${d.schlagworte}</dd>` : nothing}
         <dt>Angelegt von</dt><dd>${d.erstellt_von}</dd><dt>Geändert</dt><dd>${instant(d.geaendert)}</dd></dl>
+      ${/\.(jpe?g|png|gif)$/i.test(d.dateiname)
+        ? html`<img class="preview" alt=${`Vorschau von ${d.titel}`} src=${`/api/v1/intern/dokumente/${d.id}/versionen/${d.aktuelle_version}/vorschau`} />`
+        : nothing}
       <p class="buttons"><a class="button primary" download href=${href(d.aktuelle_version)}>Herunterladen</a></p>
       ${write && !d.geloescht_am ? html`<dk-hochladen .did=${d.id} .baseVersion=${d.aktuelle_version} @saved=${() => this.reload()}></dk-hochladen>` : nothing}
       <h2>Versionen</h2>

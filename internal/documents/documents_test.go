@@ -3,6 +3,9 @@ package documents_test
 import (
 	"archive/zip"
 	"bytes"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -207,4 +210,25 @@ func TestReapplyKeepsFolderInUse(t *testing.T) {
 	if err != nil || n != 1 || len(kept) != 1 || kept[0] != "folders/"+a {
 		t.Fatal(n, kept, err)
 	}
+}
+
+// Images get a small JPEG preview with the same right as the download; other files get none.
+func TestPreview(t *testing.T) {
+	f := setup(t)
+	img := image.NewRGBA(image.Rect(0, 0, 1200, 600))
+	var png1 bytes.Buffer
+	_ = png.Encode(&png1, img)
+	pic := upload(t, f.env, "/api/v1/intern/ordner/"+f.protocols+"/dokumente", f.board, "foto.png", png1.String(), map[string]string{"titel": "Foto"}).Expect(t, 201).JSON(t)["id"].(string)
+	txt := upload(t, f.env, "/api/v1/intern/ordner/"+f.protocols+"/dokumente", f.board, "x.png", "<svg/>", map[string]string{"titel": "Kein Bild"}).Expect(t, 201).JSON(t)["id"].(string)
+
+	r := f.env.Do("GET", "/api/v1/intern/dokumente/"+pic+"/versionen/1/vorschau", nil, &f.board).Expect(t, 200)
+	if r.Header.Get("Content-Type") != "image/jpeg" {
+		t.Fatal(r.Header)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(r.Body))
+	if err != nil || cfg.Width != 480 || cfg.Height != 240 {
+		t.Fatal(cfg, err)
+	}
+	f.env.Do("GET", "/api/v1/intern/dokumente/"+txt+"/versionen/1/vorschau", nil, &f.board).Expect(t, 404)
+	f.env.Do("GET", "/api/v1/intern/dokumente/"+pic+"/versionen/1/vorschau", nil, &f.ag).Expect(t, 404)
 }

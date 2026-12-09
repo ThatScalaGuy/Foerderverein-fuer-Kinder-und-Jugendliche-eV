@@ -2,6 +2,7 @@ package documents
 
 import (
 	"archive/zip"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -500,6 +501,43 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		e.Response.WriteHeader(200)
 		_, err = io.Copy(e.Response, rd)
 		return err
+	})
+	// Same right as the download. The preview is made from the stored file each time and is not kept.
+	in.GET("/dokumente/{id}/versionen/{nummer}/vorschau", anyone, func(e *core.RequestEvent, p *access.Person) error {
+		r, err := load(p)
+		if err != nil {
+			return err
+		}
+		d, err := document(r, e.Request.PathValue("id"), Read)
+		if err != nil {
+			return err
+		}
+		v, err := versionOf(e, d)
+		if err != nil {
+			return err
+		}
+		fsys, err := s.App.NewFilesystem()
+		if err != nil {
+			return err
+		}
+		defer fsys.Close()
+		rd, err := fsys.GetReader(v.BaseFilesPath() + "/" + v.GetString("file"))
+		if err != nil {
+			return err
+		}
+		defer rd.Close()
+		img, err := preview(rd)
+		if errors.Is(err, errNoPreview) {
+			return web.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		h := e.Response.Header()
+		h.Set("Content-Type", "image/jpeg")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "private, no-store")
+		return e.Blob(200, "image/jpeg", img)
 	})
 	in.POST("/dokumente/{id}/versionen/{nummer}/aktuell", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)

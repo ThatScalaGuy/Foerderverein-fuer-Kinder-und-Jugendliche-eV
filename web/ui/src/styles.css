@@ -94,3 +94,4 @@ tr.group td { border-top: 2px solid var(--fv-line); }
   th, td { padding: 0.2rem 0.4rem; }
 }
 .trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.preview { display: block; max-width: 100%; height: auto; border: 1px solid var(--fv-line); margin: 0 0 1rem; }
