@@ -76,7 +76,8 @@ Every story in `docs/user-stories.md` and every route in `docs/implementierung/`
 - [x] S4 surveys `fv-abfragen` with versioned questions, evaluation and export, wired into build, CI, Playwright and deploy (KOM-03, D28)
 - [x] Confirmation of holiday bookings by link (D29)
 - [x] Already in earlier rounds: waitlist (FER-03), archive (BET-03), cancellation receipt and change log (MIT-04), receipt mails without child or bank data (C10)
-- [x] Review of all topics; confirmed findings fixed (reminder loop, preview memory, survey versions, reopening a survey)
+- [x] Review of all topics; confirmed findings fixed (reminder loop, preview memory, survey versions, reopening a survey, confirmation token kept in the outbox, address limit for link mails, expiry racing a confirmation)
+- [x] Tests for the lunch deadline, the `test-period` command and mail templates without child or bank data; browser tests for the holiday day page, the period settings and the S4 editor and evaluation
 
 ## Not in this repository (by the plan, D30)
 

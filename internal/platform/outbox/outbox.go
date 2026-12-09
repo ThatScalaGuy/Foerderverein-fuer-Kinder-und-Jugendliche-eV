@@ -81,14 +81,12 @@ func (o *Outbox) Add(app core.App, j Job) error {
 	if n > 0 {
 		return ErrDuplicate
 	}
-	if j.Confirmation && o.PerAddressDay > 0 {
-		var count int
-		err := app.DB().NewQuery("SELECT COUNT(*) FROM outbox WHERE recipient = {:r} AND confirmation = TRUE AND created >= {:s}").
-			Bind(dbx.Params{"r": j.Recipient, "s": clock.DB(o.Clock().Add(-24 * time.Hour))}).Row(&count)
+	if j.Confirmation {
+		over, err := o.OverLimit(app, j.Recipient)
 		if err != nil {
 			return err
 		}
-		if count >= o.PerAddressDay {
+		if over {
 			app.Logger().Warn("confirmation skipped, daily limit per address reached", "template", j.Template)
 			return nil
 		}
@@ -111,6 +109,17 @@ func (o *Outbox) Add(app core.App, j Job) error {
 	r.Set("next_attempt", o.Clock().UTC())
 	r.Set("confirmation", j.Confirmation)
 	return app.Save(r)
+}
+
+// OverLimit tells whether an address got the daily maximum of confirmation mails.
+func (o *Outbox) OverLimit(app core.App, recipient string) (bool, error) {
+	if o.PerAddressDay <= 0 {
+		return false, nil
+	}
+	var count int
+	err := app.DB().NewQuery("SELECT COUNT(*) FROM outbox WHERE recipient = {:r} AND confirmation = TRUE AND created >= {:s}").
+		Bind(dbx.Params{"r": strings.TrimSpace(strings.ToLower(recipient)), "s": clock.DB(o.Clock().Add(-24 * time.Hour))}).Row(&count)
+	return count >= o.PerAddressDay, err
 }
 
 // Render fills a template.

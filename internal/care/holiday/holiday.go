@@ -300,6 +300,13 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 		b.Set("content_hash", hash)
 		token := ""
 		if team == nil && p.GetBool("confirm_by_link") {
+			// The link mail is the only way to confirm, so it cannot be skipped like a receipt:
+			// an address over the daily limit gets no booking at all.
+			if over, err := h.Outbox.OverLimit(tx, in.Details.Contacts[0].Email); err != nil {
+				return err
+			} else if over {
+				return &web.Error{Status: 429, Code: "zu_viele_anfragen", Message: "An diese E-Mail-Adresse gingen heute schon zu viele Bestätigungen. Bitte buchen Sie morgen oder wenden Sie sich an die Ferienleitung."}
+			}
 			var th string
 			token, th = newToken()
 			b.Set("confirm_hash", th)
@@ -349,8 +356,7 @@ func (h *Holiday) Book(app core.App, periodKey string, in BookingInput, team *ac
 			until := b.GetDateTime("confirm_until").Time()
 			res.Pending, res.ConfirmUntil = true, &until
 			// The token sits in the fragment: it never reaches a server log, and the page asks for a click.
-			// Not limited like a receipt: without this mail the booking cannot be confirmed at all.
-			job.Key, job.Template, job.Confirmation = "holiday:"+b.Id+":pending", "holiday_pending", false
+			job.Key, job.Template = "holiday:"+b.Id+":pending", "holiday_pending"
 			job.Data["secret_link"] = h.BaseURL + "/ferien/bestaetigen#" + token
 			job.Data["until"] = until.In(clock.Berlin).Format("02.01.2006 15:04")
 		}

@@ -113,7 +113,8 @@ func (h *Holiday) ExpireUnconfirmed(app core.App) (int, error) {
 			}
 			return h.Outbox.Add(tx, outbox.Job{
 				Key: "holiday:" + b.Id + ":expired", Recipient: b.GetString("contact1_email"), Template: "holiday_expired",
-				Data: map[string]any{"number": b.GetString("booking_number"), "contact": h.Notify},
+				Data:         map[string]any{"number": b.GetString("booking_number"), "contact": h.Notify},
+				Confirmation: true,
 			})
 		})
 		if err != nil {

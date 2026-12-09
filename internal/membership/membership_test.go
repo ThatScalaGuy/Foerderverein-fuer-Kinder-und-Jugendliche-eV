@@ -376,3 +376,15 @@ func TestMembersSortGerman(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Receipt mails repeat no bank or child data (C10).
+func TestTemplatesHoldNoBankOrChildData(t *testing.T) {
+	for name, tpl := range membership.Definition().Templates {
+		text := strings.ToLower(tpl.Subject + tpl.Body)
+		for _, bad := range []string{".iban", ".bic", ".child", ".relatives", ".first_name", ".last_name", ".birth"} {
+			if strings.Contains(text, bad) {
+				t.Errorf("template %s uses %s", name, bad)
+			}
+		}
+	}
+}

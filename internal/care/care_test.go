@@ -446,3 +446,48 @@ func TestConfirmByLink(t *testing.T) {
 	}
 	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok2}, nil).Expect(t, 404)
 }
+
+// With confirmation by link the link mail cannot be skipped, so an address over the daily
+// limit of confirmations gets no booking and no held place.
+func TestConfirmByLinkRespectsAddressLimit(t *testing.T) {
+	f := setup(t, 20)
+	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true}, &f.lead).Expect(t, 200)
+	for i := range 5 {
+		f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(i), fmt.Sprintf("K%d", i), f.days, "12:00"), nil).Expect(t, 201)
+	}
+	r := f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(9), "K9", f.days, "12:00"), nil).Expect(t, 429).JSON(t)
+	if r["fehler"] != "zu_viele_anfragen" {
+		t.Fatal(r)
+	}
+	if got := f.free(t); got[0] != 15 {
+		t.Fatal(got)
+	}
+}
+
+// The test-period command opens a period that takes a booking from the public form (WEB-01 test period).
+func TestTestPeriod(t *testing.T) {
+	env := testutil.New(t, care.Definition(), now)
+	p, err := care.CreateTestPeriod(env.App, now, 3, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	days := env.Do("GET", "/api/v1/ferien/"+p.GetString("slug")+"/tage", nil, nil).Expect(t, 200).List(t)
+	if len(days) != 3 {
+		t.Fatal(days)
+	}
+	env.Do("POST", "/api/v1/ferien/"+p.GetString("slug")+"/buchungen", booking(key(1), "Anna", []string{days[0]["id"].(string)}, "12:00"), nil).Expect(t, 201)
+}
+
+// Receipt mails repeat no child or bank data (C10): templates may only use these fields.
+func TestTemplatesHoldNoChildOrBankData(t *testing.T) {
+	allowed := map[string]bool{"contact": true, "count": true, "days": true, "number": true, "period": true, "secret_link": true, "until": true, "waitlist": true, "subject": true, "body": true, "from": true, "to": true, "year": true, "start": true}
+	for name, tpl := range care.Definition().Templates {
+		for _, part := range strings.Split(tpl.Subject+tpl.Body, "{{")[1:] {
+			field, _, _ := strings.Cut(part, "}}")
+			field = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(field), "if "), ".")
+			if field != "end" && !allowed[field] {
+				t.Errorf("template %s uses %q", name, field)
+			}
+		}
+	}
+}
