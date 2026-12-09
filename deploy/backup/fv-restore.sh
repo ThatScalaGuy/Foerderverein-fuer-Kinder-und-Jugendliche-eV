@@ -8,19 +8,30 @@ target=${2:?usage: fv-restore.sh SERVICE TARGET [SNAPSHOT]}
 snap=${3:-latest}
 bin=/opt/fv/bin/fv-$svc
 
-set -a
-# shellcheck disable=SC1090
-. "/etc/fv/$svc.restic.env"
-# shellcheck disable=SC1090
-. "/etc/fv/$svc.env"
-set +a
+for tool in restic unzip; do
+	command -v "$tool" >/dev/null || { echo "$tool is missing" >&2; exit 1; }
+done
+
+# Read KEY=VALUE lines like systemd does. Sourcing would run values with spaces as commands.
+load() {
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in '' | '#'*) continue ;; esac
+		export "${line%%=*}=${line#*=}"
+	done <"$1"
+}
+load "/etc/fv/$svc.restic.env"
+load "/etc/fv/$svc.env"
 
 [ ! -e "$target/data.db" ] || { echo "$target already holds data, choose an empty directory" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 restic restore "$snap" --tag fv --target "$tmp"
-zip=$(find "$tmp" -name '*.zip' -type f | sort | tail -n 1)
+# Newest by time, not by name: automatic backups start with "@auto_", manual ones with "pb_".
+dir=$(find "$tmp" -type d -name backups | head -n 1)
+[ -n "$dir" ] || { echo "no backups folder in snapshot $snap" >&2; exit 1; }
+# shellcheck disable=SC2012
+zip=$(ls -1t "$dir"/*.zip 2>/dev/null | head -n 1)
 [ -n "$zip" ] || { echo "no backup archive in snapshot $snap" >&2; exit 1; }
 echo "restoring $(basename "$zip")"
 mkdir -p "$target"

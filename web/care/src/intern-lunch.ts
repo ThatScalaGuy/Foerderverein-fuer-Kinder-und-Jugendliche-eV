@@ -4,7 +4,7 @@ import { html, nothing } from 'lit'
 import { api, query } from '../../ui/src/api'
 import { Page, stamp } from '../../ui/src/page'
 import { day, instant, today, weekdays, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
-import { navigate } from '../../ui/src/router'
+import { navigate, searchParam } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { planSummary, mealLabel, type Plan } from './plan'
@@ -136,7 +136,7 @@ export class BtAnmeldungen extends Page {
   static properties = { slug: {} }
   declare slug: string
   rows: RegRow[] = []
-  filter = { kind: '', wochentag: '', ende: '', status: '', datum: today() }
+  filter = { kind: '', wochentag: '', ende: '', status: searchParam('status'), datum: today() }
   async load() {
     this.rows = await api.get<RegRow[]>(`/intern/mittag/schuljahre/${this.slug}/anmeldungen${query(this.filter)}`)
   }
@@ -319,13 +319,13 @@ export class BtTagesliste extends Page {
       ${stamp(d.erstellt)}
       <p><strong>${d.teilnehmer.length} Kinder</strong> · Essen: ${d.essen.vegetarisch} vegetarisch, ${d.essen.nicht_vegetarisch} nicht vegetarisch</p>
       <div class="tabelle-rahmen"><table>
-        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Essen</th><th>Telefon</th><th class="no-print">Anwesend</th></tr></thead>
+        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Essen</th><th>Telefon</th><th>Anwesend</th></tr></thead>
         <tbody>${d.teilnehmer.length === 0
           ? html`<tr><td colspan="6">An diesem Tag ist kein Kind angemeldet.</td></tr>`
           : d.teilnehmer.map((p) => {
               const head = p.ende !== lastEnd
               lastEnd = p.ende
-              return html`<tr class=${head ? 'gruppe' : ''}><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${mealLabel(p.essen)}</td><td>${p.telefon}</td><td class="no-print">☐</td></tr>`
+              return html`<tr class=${head ? 'gruppe' : ''}><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${mealLabel(p.essen)}</td><td>${p.telefon}</td><td>☐</td></tr>`
             })}</tbody>
       </table></div>
       <p class="knoepfe no-print">

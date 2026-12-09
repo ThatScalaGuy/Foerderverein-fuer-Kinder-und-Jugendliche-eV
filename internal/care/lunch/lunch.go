@@ -73,6 +73,9 @@ func FindYear(app core.App, key string) (*core.Record, error) {
 func EndTimes(y *core.Record) map[string][]string {
 	m := map[string][]string{}
 	_ = y.UnmarshalJSONField("end_times", &m)
+	if m == nil {
+		m = map[string][]string{}
+	}
 	return m
 }
 
@@ -80,6 +83,9 @@ func EndTimes(y *core.Record) map[string][]string {
 func MealDays(y *core.Record) []string {
 	var d []string
 	_ = y.UnmarshalJSONField("meal_days", &d)
+	if d == nil {
+		d = []string{}
+	}
 	return d
 }
 

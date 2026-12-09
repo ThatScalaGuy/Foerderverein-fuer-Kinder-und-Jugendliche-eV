@@ -346,3 +346,22 @@ func TestHolidayMailing(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// The UI reads lists without null checks: a new period and an empty booking list must be [] not null.
+func TestNewPeriodAndSchoolYearReturnEmptyLists(t *testing.T) {
+	env := testutil.New(t, care.Definition(), now)
+	l := env.Login("leitung", lead)
+	p := env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{"kennung": "neu-2027", "bezeichnung": "Neu"}, &l).Expect(t, 201).JSON(t)
+	got := string(env.Do("GET", "/api/v1/intern/ferien/zeitraeume/neu-2027", nil, &l).Expect(t, 200).Body)
+	if !strings.Contains(got, `"zeiten":[]`) || !strings.Contains(got, `"tage":[]`) {
+		t.Fatalf("period: %s", got)
+	}
+	if b := string(env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+p["id"].(string)+"/buchungen", nil, &l).Expect(t, 200).Body); b != "[]" {
+		t.Fatalf("bookings: %s", b)
+	}
+	env.Do("POST", "/api/v1/intern/mittag/schuljahre", map[string]any{"kennung": "2027-28", "bezeichnung": "SJ", "beginn": "2027-09-14", "ende": "2028-07-30"}, &l).Expect(t, 201)
+	y := string(env.Do("GET", "/api/v1/intern/mittag/schuljahre/2027-28", nil, &l).Expect(t, 200).Body)
+	if !strings.Contains(y, `"essenstage":[]`) || !strings.Contains(y, `"zeiten_je_tag":{}`) {
+		t.Fatalf("school year: %s", y)
+	}
+}

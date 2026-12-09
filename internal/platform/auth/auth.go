@@ -280,7 +280,8 @@ func (a *Auth) logout(e *core.RequestEvent) error {
 			target = meta.EndSession
 		}
 	}
-	return e.Redirect(http.StatusSeeOther, target)
+	// JSON instead of a redirect: the page is sent by fetch, and CSP form-action would block a cross-origin redirect.
+	return e.JSON(http.StatusOK, map[string]string{"ziel": target})
 }
 
 func (a *Auth) middleware() *hook.Handler[*core.RequestEvent] {

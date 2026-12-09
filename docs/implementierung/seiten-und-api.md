@@ -8,7 +8,7 @@ Teil des [Implementierungsplans](README.md). Jeder Dienst liefert zwei Oberfläc
 |---|---|
 | `GET /anmelden` | Leitet zu Pocket ID weiter. Merkt sich die Zielseite. |
 | `GET /anmelden/rueckruf` | Prüft die Antwort, liest die Gruppen, legt die Sitzung an, setzt das Cookie. Ohne passende Gruppe: Hinweisseite, keine Sitzung. |
-| `POST /abmelden` | Löscht die Sitzung und leitet zur Abmeldung bei Pocket ID weiter. |
+| `POST /abmelden` | Löscht die Sitzung und antwortet mit `{"ziel": …}`, der Abmeldeseite von Pocket ID. Die Seite geht selbst dorthin. |
 | `GET /api/v1/intern/ich` | Name, Rollen und CSRF-Wert der eigenen Sitzung. `401` ohne Sitzung. |
 
 Jede schreibende interne Route verlangt den CSRF-Wert als Kopfzeile und eine `Origin` des eigenen Dienstes.

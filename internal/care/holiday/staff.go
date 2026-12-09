@@ -408,7 +408,7 @@ func Bookings(app core.App, p *core.Record, flt Filter) ([]BookingRow, error) {
 		}
 	}
 	q := strings.ToLower(strings.TrimSpace(flt.Child))
-	filtered := out[:0]
+	filtered := make([]BookingRow, 0, len(out))
 	for _, b := range out {
 		if q != "" && !strings.Contains(strings.ToLower(b.FirstName+" "+b.LastName), q) {
 			continue

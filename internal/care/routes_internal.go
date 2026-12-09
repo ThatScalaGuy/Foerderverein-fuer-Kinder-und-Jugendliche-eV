@@ -185,9 +185,7 @@ func yearJSON(y *core.Record) map[string]any {
 
 func periodJSON(s *app.Service, p *core.Record) map[string]any {
 	m := period.JSON(p)
-	var ends []string
-	_ = p.UnmarshalJSONField("end_times", &ends)
-	m["zeiten"], m["warteliste"] = ends, p.GetBool("waitlist")
+	m["zeiten"], m["warteliste"] = holiday.PeriodEndTimes(p), p.GetBool("waitlist")
 	days, _ := holiday.Days(s.App, p, true)
 	m["tage"] = days
 	return m

@@ -106,7 +106,17 @@ func EndTimes(p, d *core.Record) []string {
 	var ends []string
 	_ = d.UnmarshalJSONField("end_times", &ends)
 	if len(ends) == 0 {
-		_ = p.UnmarshalJSONField("end_times", &ends)
+		return PeriodEndTimes(p)
+	}
+	return ends
+}
+
+// PeriodEndTimes returns the default end times of a period, never nil.
+func PeriodEndTimes(p *core.Record) []string {
+	ends := []string{}
+	_ = p.UnmarshalJSONField("end_times", &ends)
+	if ends == nil {
+		ends = []string{}
 	}
 	return ends
 }

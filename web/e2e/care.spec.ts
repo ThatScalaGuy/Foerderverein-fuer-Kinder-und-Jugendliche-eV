@@ -89,3 +89,19 @@ test('closed period shows the deadline and no form', async ({ page }) => {
   await expect(page.getByText('Die Anmeldung ist geschlossen.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Weiter' })).toHaveCount(0)
 })
+
+test('full days are selectable only after choosing the waitlist', async ({ page }) => {
+  await mockApi(page, {
+    'GET /ferien/sommer': { ...period, warteliste: true },
+    'GET /ferien/sommer/tage': [days[0], { ...days[1], frei: 0 }],
+  })
+  await page.goto('/ferien/sommer')
+  const full = page.getByRole('checkbox', { name: /03\.08\.2027/ })
+  await expect(full).toBeDisabled()
+  await page.getByLabel(/Volle Tage auf die Warteliste setzen/).check()
+  await expect(full).toBeEnabled()
+  await full.check()
+  await page.getByLabel(/Volle Tage auf die Warteliste setzen/).uncheck()
+  await expect(full).not.toBeChecked()
+  await expect(full).toBeDisabled()
+})

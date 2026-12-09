@@ -253,6 +253,9 @@ class BtFerienFormular extends Form {
       this.requestUpdate()
     }
   }
+  private dropFull() {
+    for (const d of this.days) if (d.frei <= 0) this.choice.delete(d.id)
+  }
   private chosen() {
     return this.days.filter((d) => this.choice.has(d.id))
   }
@@ -271,9 +274,9 @@ class BtFerienFormular extends Form {
         body = html`<form @submit=${submit(() => this.next(this.choice.size === 0 ? { tage: 'pflicht' } : {}))} novalidate>
           ${p.hinweis_text?.inhalt ? html`<pre class="text">${p.hinweis_text.inhalt}</pre>` : nothing}
           ${this.full.length ? html`<fv-meldung art="fehler"><strong>Nicht gebucht.</strong> Inzwischen ausgebucht: ${this.full.map(weekdayDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie erneut.</fv-meldung>` : nothing}
-          <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${p.warteliste} .errors=${this.errors}></bt-tageswahl>
+          <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${this.errors}></bt-tageswahl>
           ${p.warteliste
-            ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; this.requestUpdate() }} />
+            ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; if (!this.waitlist) this.dropFull(); this.requestUpdate() }} />
                 <span>Volle Tage auf die Warteliste setzen. Sonst wird bei einem vollen Tag nichts gebucht.</span></label>`
             : html`<p class="hinweis">Alle gewählten Tage werden zusammen gebucht. Ist ein Tag voll, wird keiner gebucht.</p>`}
           ${this.nav()}</form>`

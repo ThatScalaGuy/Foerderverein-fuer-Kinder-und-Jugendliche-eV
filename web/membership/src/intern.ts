@@ -12,6 +12,9 @@ const BOARD = ['mitglied-vorstand']
 const MANDATE = ['mitglied-mandat']
 const canBank = () => hasRole(...MANDATE)
 
+/** mandateVersion is the mandate text version shown to the member now; it is stored with every mandate. */
+const mandateVersion = async () => (await api.get<{ mandat: { fassung: number } }>('/formulare/beitritt')).mandat.fassung
+
 const statusLabel: Record<string, string> = {
   aktiv: 'aktiv', gekuendigt: 'gekündigt', eingegangen: 'eingegangen', in_pruefung: 'in Prüfung', aufgenommen: 'aufgenommen',
   abgelehnt: 'abgelehnt', zurueckgezogen: 'zurückgezogen', zugeordnet: 'zugeordnet', bestaetigt: 'bestätigt', zurueckgewiesen: 'zurückgewiesen',
@@ -72,7 +75,7 @@ interface AppRow extends Person {
 
 class MvAntraege extends Page {
   rows: AppRow[] = []
-  status = searchParam('status') ?? 'offen'
+  status = searchParam('status') || 'offen'
   async load() {
     const all = await api.get<AppRow[]>(`/intern/antraege${query({ status: this.status === 'offen' ? '' : this.status })}`)
     this.rows = this.status === 'offen' ? all.filter((a) => a.status === 'eingegangen' || a.status === 'in_pruefung') : all
@@ -148,7 +151,7 @@ class MvAntrag extends Page {
 class MvMitglieder extends Page {
   rows: MemberRow[] = []
   total = 0
-  q = { suche: searchParam('suche') ?? '', status: '', sortierung: 'nachname' }
+  q = { suche: searchParam('suche'), status: '', sortierung: 'nachname' }
   async load() {
     const r = await api.get<{ eintraege: MemberRow[]; gesamt: number }>(`/intern/mitglieder${query(this.q)}`)
     this.rows = r.eintraege
@@ -272,7 +275,10 @@ class MvBank extends Page {
   full: { mandatsreferenz: string; kontoinhaber: string; iban: string; erteilt_am: string; mandat_fassung: number } | null = null
   form = { kontoinhaber: '', iban: '' }
   open = false
-  async load() {}
+  version = 0
+  async load() {
+    this.version = await mandateVersion()
+  }
   hasData() {
     return true
   }
@@ -289,14 +295,15 @@ class MvBank extends Page {
           <p class="hinweis">Das bisherige Mandat wird beendet. Es entsteht eine neue Mandatsreferenz.</p>
           <fv-feld label="Kontoinhaber" required .value=${this.form.kontoinhaber} .error=${this.fe('kontoinhaber')} @input=${(e: Event) => (this.form.kontoinhaber = val(e))}></fv-feld>
           <fv-feld label="IBAN" required .value=${this.form.iban} .error=${this.fe('iban')} @input=${(e: Event) => (this.form.iban = val(e))}></fv-feld>
-          <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Mandat speichern</button></p>
+          <p class="hinweis">Gespeichert wird die Fassung ${this.version} des Mandatstexts.</p>
+          <p class="knoepfe"><button class="primaer" ?disabled=${this.busy || !this.version}>Mandat speichern</button></p>
         </form>
       </details>`
   }
   private async replace() {
     let ref = ''
     const ok = await this.act(async () => {
-      ref = (await api.put<{ mandatsreferenz: string }>(`/intern/mitglieder/${this.mid}/mandat`, { kontoinhaber: this.form.kontoinhaber, iban: this.form.iban.replace(/\s+/g, ''), mandat_fassung: 0 })).mandatsreferenz
+      ref = (await api.put<{ mandatsreferenz: string }>(`/intern/mitglieder/${this.mid}/mandat`, { kontoinhaber: this.form.kontoinhaber, iban: this.form.iban.replace(/\s+/g, ''), mandat_fassung: this.version })).mandatsreferenz
     }, '', false)
     if (ok) {
       this.notice = `Neues Mandat ${ref} gespeichert. IBAN ${masked(this.form.iban)}.`
@@ -314,7 +321,10 @@ class MvMitgliedNeu extends Page {
   joined = today()
   note = ''
   bank = { kontoinhaber: '', iban: '' }
-  async load() {}
+  version = 0
+  async load() {
+    if (canBank()) this.version = await mandateVersion()
+  }
   hasData() {
     return true
   }
@@ -338,7 +348,7 @@ class MvMitgliedNeu extends Page {
     let id = ''
     const bank = this.bank.iban ? { kontoinhaber: this.bank.kontoinhaber, iban: this.bank.iban.replace(/\s+/g, ''), mandat_zustimmung: true } : undefined
     const ok = await this.act(async () => {
-      id = (await api.post<MemberRow>('/intern/mitglieder', { ...this.person, angehoerige: this.family, eintritt_am: this.joined, notiz: this.note, bank, mandat_fassung: 0 })).id
+      id = (await api.post<MemberRow>('/intern/mitglieder', { ...this.person, angehoerige: this.family, eintritt_am: this.joined, notiz: this.note, bank, mandat_fassung: this.version })).id
     }, '', false)
     if (ok) navigate(`/intern/mitglieder/${id}`)
   }

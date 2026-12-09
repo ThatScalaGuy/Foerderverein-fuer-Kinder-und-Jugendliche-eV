@@ -59,6 +59,17 @@ func TestRolesAndCSRF(t *testing.T) {
 	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 401)
 }
 
+// The page signs out with fetch and JSON; the answer names the next page.
+func TestSignOutEndsSession(t *testing.T) {
+	env := testutil.New(t, def(), now)
+	team := env.Login("team", "test-team")
+	r := env.Do("POST", "/abmelden", map[string]string{}, &team).Expect(t, 200).JSON(t)
+	if r["ziel"] != "/" {
+		t.Fatalf("ziel = %v", r["ziel"])
+	}
+	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 401)
+}
+
 func TestSessionExpires(t *testing.T) {
 	env := testutil.New(t, def(), now)
 	team := env.Login("team", "test-team")

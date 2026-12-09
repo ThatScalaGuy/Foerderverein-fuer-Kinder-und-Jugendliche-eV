@@ -304,8 +304,8 @@ export class BtBuchungErfassen extends Page {
     return html`<h1>Buchung erfassen: ${p.bezeichnung}</h1>
       ${full.length ? html`<p class="voll">Ausgebucht: ${full.map(weekdayDay).join(', ')}. Es wurde nichts gebucht.</p>` : nothing}
       <form @submit=${(e: Event) => { e.preventDefault(); void this.save() }} novalidate>
-        <bt-tageswahl .days=${p.tage as Day[]} .choice=${this.choice} ?waitlist=${p.warteliste} .errors=${errs}></bt-tageswahl>
-        ${p.warteliste ? html`<label class="check"><input type="checkbox" @change=${(e: Event) => (this.waitlist = (e.target as HTMLInputElement).checked)} /><span>Volle Tage auf die Warteliste</span></label>` : nothing}
+        <bt-tageswahl .days=${p.tage as Day[]} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${errs}></bt-tageswahl>
+        ${p.warteliste ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; if (!this.waitlist) for (const d of p.tage) if (d.frei <= 0) this.choice.delete(d.id); this.requestUpdate() }} /><span>Volle Tage auf die Warteliste</span></label>` : nothing}
         <bt-kontakte teil="kind" .data=${this.entry} .errors=${errs}></bt-kontakte>
         <bt-kontakte teil="kontakte" .data=${this.entry} .errors=${errs}></bt-kontakte>
         <p class="knoepfe"><button class="primaer" ?disabled=${this.busy}>Buchen</button></p>
@@ -357,11 +357,11 @@ export class BtFerienTag extends Page {
       ${stamp(d.erstellt)}
       <p><strong>${d.gebucht} von ${d.kapazitaet} Plätzen belegt</strong>, ${d.frei} frei</p>
       <div class="tabelle-rahmen"><table>
-        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Kontakt</th><th>Telefon</th><th>Buchung</th><th class="no-print">Anwesend</th></tr></thead>
+        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Kontakt</th><th>Telefon</th><th>Buchung</th><th>Anwesend</th></tr></thead>
         <tbody>${booked.map((p) => {
           const head = p.ende !== lastEnd
           lastEnd = p.ende
-          return html`<tr><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${p.kontakt}</td><td>${p.telefon}${p.telefon2 ? html`<br />${p.telefon2}` : nothing}</td><td>${p.buchungsnummer}</td><td class="no-print">☐</td></tr>`
+          return html`<tr><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${p.kontakt}</td><td>${p.telefon}${p.telefon2 ? html`<br />${p.telefon2}` : nothing}</td><td>${p.buchungsnummer}</td><td>☐</td></tr>`
         })}</tbody>
       </table></div>
       ${waiting.length ? html`<h2>Warteliste</h2><ol>${waiting.map((p) => html`<li>${p.nachname}, ${p.vorname} (${p.buchungsnummer})</li>`)}</ol>` : nothing}

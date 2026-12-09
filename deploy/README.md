@@ -12,6 +12,8 @@ Dateien für die Installation auf Debian oder Ubuntu. Platzhalter: `verein.examp
 
 ```sh
 make build                                   # auf dem Build-Rechner oder aus der CI
+apt install restic unzip sqlite3
+install -d -m 0755 /opt/fv/bin /etc/fv
 install -m 0755 bin/fv-betreuung /opt/fv/bin/
 install -m 0755 deploy/backup/fv-backup.sh deploy/backup/fv-restore.sh /opt/fv/bin/
 useradd --system --no-create-home --shell /usr/sbin/nologin fv-betreuung
@@ -38,7 +40,7 @@ Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092
 
 - Jeder Dienst schreibt um 02:00 ein ZIP nach `/var/lib/fv-<dienst>/backups` (14 Stück).
 - `fv-backup@<dienst>.timer` kopiert diese Dateien um 03:00 mit restic auf getrennten Speicher. Jeder Dienst hat ein eigenes Repository und ein eigenes Passwort (`deploy/env/restic.env.example`).
-- Pocket ID: eigener Timer mit `fv-backup.sh <Datenverzeichnis von Pocket ID>`.
+- Pocket ID: nie das laufende Datenverzeichnis kopieren. Erst eine konsistente Kopie ziehen, z. B. `sqlite3 /var/lib/pocket-id/data/pocket-id.db ".backup /var/backups/pocket-id/pocket-id.db"`, dann `fv-backup.sh /var/backups/pocket-id` (Pfade je nach Installation).
 - Der Feldschlüssel `FV_FIELD_KEY` steht nur in `/etc/fv/mitglied.env`, nicht in der Sicherung. Ohne ihn sind die IBAN nicht lesbar.
 
 ## Wiederherstellung

@@ -117,9 +117,7 @@ func publicYear(s *app.Service, y *core.Record) map[string]any {
 
 func publicPeriod(s *app.Service, p *core.Record) map[string]any {
 	m := period.JSON(p)
-	var ends []string
-	_ = p.UnmarshalJSONField("end_times", &ends)
-	m["zeiten"] = ends
+	m["zeiten"] = holiday.PeriodEndTimes(p)
 	m["warteliste"] = p.GetBool("waitlist")
 	m["offen"] = period.AcceptsPublic(p, s.Clock())
 	m["datenschutz"], _ = texts.Current(s.App, TextPrivacy, s.Clock())

@@ -182,14 +182,14 @@ export class FvTexte extends Page {
   async load() {
     this.data = await api.get<Record<string, TextVersion[]>>('/intern/texte')
     if (!this.key) this.key = Object.keys(this.data)[0] ?? ''
-    const cur = (this.data[this.key] ?? []).at(-1)
+    const cur = (this.data[this.key] ?? [])[0] // newest first
     this.content = cur?.inhalt ?? ''
   }
   hasData() {
     return Object.keys(this.data).length > 0
   }
   view() {
-    const versions = [...(this.data[this.key] ?? [])].reverse()
+    const versions = this.data[this.key] ?? []
     return html`<h1>Texte</h1>
       <p>Jede Änderung wird als neue Fassung veröffentlicht. Formulare speichern die Fassung, die angezeigt wurde.</p>
       <fv-auswahl label="Text" .value=${this.key}

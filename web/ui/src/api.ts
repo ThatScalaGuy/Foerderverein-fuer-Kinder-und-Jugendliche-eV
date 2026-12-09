@@ -80,8 +80,8 @@ async function send<T>(method: string, path: string, body?: BodyInit, contentTyp
     location.href = '/anmelden?ziel=' + encodeURIComponent(location.pathname + location.search)
   }
   if (!res.ok) throw await toError(res)
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 export const api = {
@@ -106,11 +106,14 @@ export function requestKey(): string {
   return crypto.randomUUID()
 }
 
-/** signOut posts a real form so the browser follows the redirect to Pocket ID. */
-export function signOut(): void {
-  const f = document.createElement('form')
-  f.method = 'post'
-  f.action = '/abmelden'
-  document.body.append(f)
-  f.submit()
+/** signOut ends the session and then goes to the sign-out page of Pocket ID. */
+export async function signOut(): Promise<void> {
+  let target = '/'
+  try {
+    const res = await fetch('/abmelden', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': csrf }, body: '{}', credentials: 'same-origin' })
+    if (res.ok) target = ((await res.json()) as { ziel?: string }).ziel || '/'
+  } catch {
+    // Offline: the session cookie stays, but the page still leaves the internal area.
+  }
+  location.href = target
 }
