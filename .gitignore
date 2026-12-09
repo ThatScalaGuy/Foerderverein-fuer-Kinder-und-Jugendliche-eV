@@ -1,0 +1,9 @@
+.DS_Store
+/bin/
+/data/
+node_modules/
+web/*/dist/*
+!web/*/dist/.keep
+test-results/
+playwright-report/
+*.local
