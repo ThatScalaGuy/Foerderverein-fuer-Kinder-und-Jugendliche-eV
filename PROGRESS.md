@@ -17,21 +17,46 @@ Status of the implementation of the plan in `docs/`. Updated while working.
 - [x] retention: data types, periods, approval, preview, job, manual deletions and re-apply after restore
 - [x] texts: versioned texts
 - [x] app: config from environment, service wiring, jobs, operations routes (ops page, retention, sessions, outbox errors, protocol, mailings, texts)
+- [x] commands: `reapply-deletions` and `end-sessions` for restores
 - [x] testutil: real PocketBase in temp dir, fixed clock, captured mails
 - [x] tests for roles, CSRF, session end, idle timeout, mailing, outbox retry, confirmation limit, texts, retention
 
 ## Services
 
-- [ ] S3 care (`fv-betreuung`): holiday booking, lunch
-- [ ] S2 membership (`fv-mitglied`)
-- [ ] S5 documents (`fv-dokumente`)
+- [x] S3 care (`fv-betreuung`, `internal/care`)
+  - [x] holiday periods, days, capacity, all-or-nothing booking under concurrency, booking number, cancel, move, bulk cancel, waitlist with promote
+  - [x] lunch school years, registrations, weekly plans valid from a date, accept/reject, end, day list, meal counts, exports
+  - [x] archive: read only, visible to the lead only
+  - [x] nightly job, test period command
+  - [x] tests: 50 concurrent bookings for the last places, restart, waitlist, plans, lists
+- [x] S2 membership (`fv-mitglied`, `internal/membership`)
+  - [x] application with SEPA mandate, encrypted IBAN, duplicate hints, review, admit with member number and mandate reference, reject/withdraw clears bank data
+  - [x] cancellation from form and paper, assign, confirm with effective date, refuse, revoke
+  - [x] nightly exit run: former members keep only name, number and dates
+  - [x] member file, relatives, mandate view with audit entry, mandate replace, exports with and without bank data
+  - [x] CSV import (dry run first)
+  - [x] tests
+- [x] S5 documents (`fv-dokumente`, `internal/documents`)
+  - [x] folders with paths, group and person shares with inheritance, documents with versions, version conflict, restore, trash, search, ZIP export
+  - [x] tests
+- [x] boundary test: services do not import each other
 
-## Web
+## Web (`web/`)
 
-- [ ] `web/ui` shared Lit components, router, API client
-- [ ] public and internal bundles per service
+- [x] `web/ui`: API client, router, page base, form elements, table with sort and filter, ops pages (Betrieb, Texte, Rundmail), print styles
+- [x] S2 public: Beitritt (person, family, mandate, review, result), Kündigung; intern: overview, applications, members, member file with bank data on request, paper entry, cancellations, former members
+- [x] S3 public: Mittag and Ferien forms with three states, waitlist and fully booked handling; intern: today, school years, registrations, day list, meal list, holiday periods, days, occupancy, bookings, day list, staff entry
+- [x] S5 intern: areas, folders, upload with checks, versions, shares, search, trash
+- [x] Playwright tests on a phone viewport (mocked API): booking conflict, request key on retry, closed period, IBAN check, field errors, upload conflict, file type, sign-in redirect
 
 ## Operations
 
-- [ ] Makefile, CI
-- [ ] Caddyfile, systemd units, backup and restore scripts, Pocket ID setup notes
+- [x] Makefile (`make check`, `make build`, `make e2e`, `make dev`)
+- [x] GitHub Actions CI: checks, Go tests, build, Playwright
+- [x] Caddyfile, systemd units with hardening, env examples, restic backup and restore scripts, Pocket ID notes (`deploy/README.md`)
+
+## Not built (Ausbau in the plan)
+
+- S4 Abfragen (KOM-03), reminders and confirmation by link
+- DOK-02 editing together in real time
+- Homepage (WEB-01/02) is a separate track; the services provide the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`

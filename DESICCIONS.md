@@ -46,3 +46,45 @@ State, nonce and PKCE verifier of a running sign-in are kept in memory for 10 mi
 ## D9 · Confirmation limit per address
 
 The outbox has a flag `confirmation`. At most 5 such mails per address in 24 hours are queued; further ones are skipped and logged, the domain change is still saved (plan: "Die Anmeldung wird trotzdem gespeichert").
+
+## D10 · Waitlist and archive are built
+
+FER-03 (waitlist) and BET-03 (archive) are marked "Ausbau". Both are small once the booking and period states exist, so they are in. The waitlist is off per period by default. A waitlist place does not count for occupancy; staff promote it by hand when a place is free. An archived period is read only and visible only to the care lead.
+
+## D11 · IBAN is not part of the content hash
+
+A repeated application with the same request key and other content is a conflict. The hash that detects this leaves the IBAN out: a plain hash over it could be guessed from a small search space. A changed IBAN alone therefore counts as the same request.
+
+## D12 · Cancellation end and mandate reference
+
+- The suggested end of a cancellation is the end of the calendar year of receipt. The board can set another date, but not before the receipt day. The rule is one function (`SuggestEnd`) and easy to change if the statutes say otherwise.
+- The mandate reference is `FV-<member number with 6 digits>-<counter>`, e.g. `FV-000042-2`. A new mandate gets the next counter; the old one is ended on the same day.
+
+## D13 · Member import as CSV
+
+The plan asks for an import of the existing list. The code reads CSV with `;` (as Excel writes it in Germany) instead of XLSX. It runs as a dry run by default and writes nothing if any row has an error. The import is one transaction.
+
+## D14 · Role changes take effect at the next sign-in
+
+Groups are read at sign-in and kept in the session. A group removed in Pocket ID takes effect at the next sign-in, or at once with "Sitzungen beenden" on the ops page. This follows the review.
+
+## D15 · Upload limits
+
+S5 accepts files up to 25 MB and only office, text, PDF and image types (no HTML, no SVG). Downloads are always `attachment` with `nosniff`. Caddy allows 26 MB request bodies for the multipart overhead.
+
+## D16 · Lit without decorators
+
+Components use `static properties` with `declare` fields instead of decorators. TypeScript needs no extra options, and the output matches the source. Form fields render into the light DOM, so labels, browser autofill and the global styles work without extra code. Properties never use names of `HTMLElement` (`id`, `title`, `part`, `remove`).
+
+## D17 · Frontend tests with a mocked API
+
+The Playwright tests run the Vite dev server on a phone viewport and answer `/api/v1` from the test. They check the parts the Go tests cannot see: steps, review, request key reuse on retry, fully booked handling, IBAN check, upload conflict. The server rules are covered by the Go tests against a real PocketBase.
+
+## D18 · Restore commands and sender name
+
+- `end-sessions` deletes all staff sessions. `fv-restore.sh` runs it after `reapply-deletions`, as the plan asks for "Sitzungen verwerfen".
+- `FV_MAIL_FROM_NAME` defaults to "Förderverein". PocketBase refuses to start with an empty sender name.
+
+## D19 · One systemd template
+
+`fv@.service` serves all three services (`fv@mitglied`, `fv@betreuung`, `fv@dokumente`), each with its own user, settings file and state directory. The nightly PocketBase backup runs inside the service at 02:00; `fv-backup@.timer` copies it with restic at 03:00.
