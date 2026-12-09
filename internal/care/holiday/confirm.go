@@ -94,34 +94,45 @@ func (h *Holiday) ExpireUnconfirmed(app core.App) (int, error) {
 		return 0, err
 	}
 	n := 0
-	for _, stale := range recs {
-		err := app.RunInTransaction(func(tx core.App) error {
-			// Reload and check again: the parent may have confirmed since the query above.
-			b, err := tx.FindRecordById("holiday_bookings", stale.Id)
-			if err != nil || !pending(b) || h.Clock().Before(b.GetDateTime("confirm_until").Time()) {
-				return err
-			}
-			n++
-			_, err = tx.DB().NewQuery(`UPDATE holiday_places SET status = 'cancelled', cancelled_at = {:t}, changed_by = 'ohne Bestätigung'
-				WHERE booking = {:b} AND status IN ('booked','waitlist')`).Bind(dbx.Params{"t": clock.DB(now), "b": b.Id}).Execute()
-			if err != nil {
-				return err
-			}
-			b.Set("confirm_hash", "")
-			if err := tx.Save(b); err != nil {
-				return err
-			}
-			return h.Outbox.Add(tx, outbox.Job{
-				Key: "holiday:" + b.Id + ":expired", Recipient: b.GetString("contact1_email"), Template: "holiday_expired",
-				Data:         map[string]any{"number": b.GetString("booking_number"), "contact": h.Notify},
-				Confirmation: true,
-			})
-		})
+	for _, r := range recs {
+		done, err := h.Expire(app, r.Id)
 		if err != nil {
 			return n, err
 		}
+		if done {
+			n++
+		}
 	}
 	return n, nil
+}
+
+// Expire cancels the places of one unconfirmed booking whose hold time has passed.
+// It reloads the booking in its transaction, so a confirmation that came in meanwhile wins.
+func (h *Holiday) Expire(app core.App, id string) (bool, error) {
+	now := h.Clock()
+	done := false
+	err := app.RunInTransaction(func(tx core.App) error {
+		b, err := tx.FindRecordById("holiday_bookings", id)
+		if err != nil || !pending(b) || now.Before(b.GetDateTime("confirm_until").Time()) {
+			return err
+		}
+		_, err = tx.DB().NewQuery(`UPDATE holiday_places SET status = 'cancelled', cancelled_at = {:t}, changed_by = 'ohne Bestätigung'
+			WHERE booking = {:b} AND status IN ('booked','waitlist')`).Bind(dbx.Params{"t": clock.DB(now), "b": b.Id}).Execute()
+		if err != nil {
+			return err
+		}
+		b.Set("confirm_hash", "")
+		if err := tx.Save(b); err != nil {
+			return err
+		}
+		done = true
+		return h.Outbox.Add(tx, outbox.Job{
+			Key: "holiday:" + b.Id + ":expired", Recipient: b.GetString("contact1_email"), Template: "holiday_expired",
+			Data:         map[string]any{"number": b.GetString("booking_number"), "contact": h.Notify},
+			Confirmation: true,
+		})
+	})
+	return done && err == nil, err
 }
 
 // holdUntil is the end of the hold time of a new booking.

@@ -434,6 +434,22 @@ func TestConfirmByLink(t *testing.T) {
 		t.Fatal("expired too early")
 	}
 	f.env.Now = now.Add(25 * time.Hour)
+	// A confirmation that lands after the job read its list wins: Expire checks the booking again.
+	lb, err := f.env.App.FindFirstRecordByFilter("holiday_bookings", "confirm_hash != '' && confirmed_at = ''")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lb.Set("confirmed_at", f.env.Now)
+	if err := f.env.App.Save(lb); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := d.Holiday.Expire(f.env.App, lb.Id); done || err != nil {
+		t.Fatal("expired a confirmed booking", err)
+	}
+	lb.Set("confirmed_at", "")
+	if err := f.env.App.Save(lb); err != nil {
+		t.Fatal(err)
+	}
 	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok2}, nil).Expect(t, 409)
 	if n, err := d.Holiday.ExpireUnconfirmed(f.env.App); n != 1 || err != nil {
 		t.Fatal(n, err)
