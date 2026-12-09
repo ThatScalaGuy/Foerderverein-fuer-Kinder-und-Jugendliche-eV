@@ -64,7 +64,7 @@ export class BtSchoolYear extends Page {
     const y = this.y
     this.reminder = { zielgruppe: y.erinnerung.zielgruppe, tage_vorher: y.erinnerung.tage_vorher || 3 }
     if (isLead()) this.groups = await loadGroups()
-    this.f = { bezeichnung: y.bezeichnung, beginn: y.beginn, ende: y.ende, von: localInput(y.anmeldung_von), bis: localInput(y.anmeldung_bis), hinweis: y.hinweis }
+    this.f = { bezeichnung: y.bezeichnung, beginn: y.beginn, ende: y.ende, von: localInput(y.anmeldung_von), bis: localInput(y.anmeldung_bis), hinweis: y.hinweis, schliesstage: y.schliesstage.join(', ') }
     this.times = Object.fromEntries(weekdays.map(([wd]) => [wd, (y.zeiten_je_tag[wd] ?? []).join(', ')]))
     this.mealDays = new Set(y.essenstage)
   }
@@ -80,6 +80,7 @@ export class BtSchoolYear extends Page {
     return this.act(() => api.patch(`/intern/mittag/schuljahre/${this.y!.id}`, {
       bezeichnung: this.f.bezeichnung, beginn: this.f.beginn, ende: this.f.ende, hinweis: this.f.hinweis,
       anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays], erinnerung: this.reminder,
+      schliesstage: this.f.schliesstage.split(/[ ,;]+/).map((s) => s.trim()).filter(Boolean),
     }), 'Gespeichert.')
   }
   view() {
@@ -114,6 +115,7 @@ export class BtSchoolYear extends Page {
               ${this.fe('zeiten_je_tag') ? html`<p class="error-text">Bitte Zeiten im Format HH:MM angeben.</p>` : nothing}
             </fieldset>
             <fv-feld label="Hinweis" type="textarea" .value=${this.f.hinweis} @input=${inp('hinweis')}></fv-feld>
+            <fv-feld label="Schließtage" hint="Tage ohne Betreuung und ohne Essen, z. B. 2027-05-07, 2027-05-28" .value=${this.f.schliesstage} .error=${this.fe('schliesstage')} @input=${inp('schliesstage')}></fv-feld>
             ${reminderFields(this.reminder, this.groups, (k) => this.fe(k))}
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
           </form>`
@@ -304,6 +306,7 @@ interface Meals {
   nicht_vegetarisch: number
   gesamt: number
   kinder: number
+  geschlossen: boolean
 }
 
 export class BtDayList extends Page {
@@ -322,6 +325,7 @@ export class BtDayList extends Page {
         <fv-feld label="Datum" type="date" .value=${d.datum} @change=${(e: Event) => navigate(`/intern/mittag/${this.slug}/tag/${val(e)}`)}></fv-feld>
       </form>
       ${stamp(d.erstellt)}
+      ${d.essen.geschlossen ? html`<fv-meldung kind="info">Schließtag: An diesem Tag findet keine Betreuung statt.</fv-meldung>` : nothing}
       <p><strong>${d.teilnehmer.length} Kinder</strong> · Essen: ${d.essen.vegetarisch} vegetarisch, ${d.essen.nicht_vegetarisch} nicht vegetarisch</p>
       <div class="table-frame"><table>
         <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Essen</th><th>Telefon</th><th>Anwesend</th></tr></thead>
@@ -359,7 +363,7 @@ export class BtMealList extends Page {
       ${stamp(d.erstellt)}
       <div class="table-frame"><table>
         <thead><tr><th>Tag</th><th>vegetarisch</th><th>nicht vegetarisch</th><th>gesamt</th></tr></thead>
-        <tbody>${d.tage.map((m) => html`<tr><td>${weekdayDay(m.datum)}</td><td>${m.vegetarisch}</td><td>${m.nicht_vegetarisch}</td><td>${m.gesamt}</td></tr>`)}
+        <tbody>${d.tage.map((m) => html`<tr><td>${weekdayDay(m.datum)}${m.geschlossen ? ' (Schließtag)' : ''}</td><td>${m.vegetarisch}</td><td>${m.nicht_vegetarisch}</td><td>${m.gesamt}</td></tr>`)}
           <tr><th>Woche</th><th>${sum.v}</th><th>${sum.n}</th><th>${sum.v + sum.n}</th></tr></tbody>
       </table></div>
       <p class="hint">Kinder mit „kein Essen“ zählen nicht. Die Liste enthält keine Namen.</p>

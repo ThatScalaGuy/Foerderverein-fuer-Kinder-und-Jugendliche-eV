@@ -2,6 +2,7 @@ package care
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,7 @@ type periodBody struct {
 	Ends      *string              `json:"ende"`
 	LunchEnds *map[string][]string `json:"zeiten_je_tag"`
 	MealDays  *[]string            `json:"essenstage"`
+	Closed    *[]string            `json:"schliesstage"`
 	Ends2     *[]string            `json:"zeiten"`
 	Waitlist  *bool                `json:"warteliste"`
 	Reminder  *reminderBody        `json:"erinnerung"`
@@ -110,6 +112,14 @@ func (b periodBody) apply(a core.App, r *core.Record, isYear bool) ([]string, er
 				f.If(!strings.Contains("mo tu we th fr", wd) || len(wd) != 2, "essenstage", "ungueltig")
 			}
 			set("meal_days", *b.MealDays)
+		}
+		if b.Closed != nil {
+			days := slices.Clone(*b.Closed)
+			for _, d := range days {
+				f.If(!clock.Valid(d), "schliesstage", "ungueltig")
+			}
+			slices.Sort(days)
+			set("closed_days", slices.Compact(days))
 		}
 		if r.GetString("starts_on") != "" && r.GetString("ends_on") != "" && r.GetString("starts_on") > r.GetString("ends_on") {
 			f.Set("ende", "vor_beginn")
@@ -188,6 +198,7 @@ func yearJSON(y *core.Record) map[string]any {
 	m["beginn"], m["ende"] = y.GetString("starts_on"), y.GetString("ends_on")
 	m["zeiten_je_tag"], m["essenstage"] = lunch.EndTimes(y), lunch.MealDays(y)
 	m["erinnerung"] = reminderJSON(y)
+	m["schliesstage"] = lunch.ClosedDays(y)
 	return m
 }
 

@@ -172,3 +172,23 @@ func TestDeadlineReminder(t *testing.T) {
 		t.Fatalf("sent twice: %d", n)
 	}
 }
+
+// On a closing day the day list is empty and the kitchen orders nothing.
+func TestClosedDay(t *testing.T) {
+	f := setupLunch(t)
+	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "vegetarisch"}, "we": {"ende": "14:00", "essen": "vegetarisch"}})
+	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"schliesstage": []string{"2027-02-30"}}, &f.lead).Expect(t, 422)
+	y := f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"schliesstage": []string{"2027-03-03", "2027-03-03"}}, &f.lead).Expect(t, 200).JSON(t)
+	if len(y["schliesstage"].([]any)) != 1 {
+		t.Fatal(y["schliesstage"])
+	}
+	day := f.env.Do("GET", "/api/v1/intern/mittag/tagesliste?schuljahr="+f.year+"&datum=2027-03-03", nil, &f.team).Expect(t, 200).JSON(t)
+	if len(day["teilnehmer"].([]any)) != 0 || day["essen"].(map[string]any)["geschlossen"] != true {
+		t.Fatal(day)
+	}
+	week := f.env.Do("GET", "/api/v1/intern/mittag/essen?schuljahr="+f.year+"&woche=2027-03-01", nil, &f.team).Expect(t, 200).JSON(t)
+	days := week["tage"].([]any)
+	if days[0].(map[string]any)["gesamt"].(float64) != 1 || days[2].(map[string]any)["gesamt"].(float64) != 0 {
+		t.Fatal(days)
+	}
+}

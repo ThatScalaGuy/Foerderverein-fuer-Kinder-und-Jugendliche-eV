@@ -41,6 +41,7 @@ export interface Year extends PeriodBase {
   ende: string
   zeiten_je_tag: Record<string, string[]>
   essenstage: string[]
+  schliesstage: string[]
 }
 export interface DayInfo {
   id: string

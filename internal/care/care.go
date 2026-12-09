@@ -72,7 +72,7 @@ func Definition() app.Definition {
 		Name:       "fv-betreuung",
 		Roles:      []string{RoleTeam, RoleLead},
 		OpsRoles:   lead,
-		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}},
+		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}},
 		UI:         careui.Files(),
 		Templates:  templates,
 		TextKeys:   []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},

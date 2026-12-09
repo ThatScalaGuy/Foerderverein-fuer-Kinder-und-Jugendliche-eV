@@ -89,6 +89,16 @@ func MealDays(y *core.Record) []string {
 	return d
 }
 
+// ClosedDays returns the closing days of a school year, sorted.
+func ClosedDays(y *core.Record) []string {
+	var d []string
+	_ = y.UnmarshalJSONField("closed_days", &d)
+	if d == nil {
+		d = []string{}
+	}
+	return d
+}
+
 // validatePlan checks end times and meals against the school year (E3 to E6).
 func validatePlan(y *core.Record, plan Plan, f web.Fields) {
 	ends, meals := EndTimes(y), MealDays(y)

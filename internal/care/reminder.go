@@ -7,6 +7,7 @@ import (
 
 	"github.com/thatscalaguy/foerderverein/internal/platform/app"
 	"github.com/thatscalaguy/foerderverein/internal/platform/clock"
+	"github.com/thatscalaguy/foerderverein/internal/platform/schema"
 )
 
 // migrateReminders adds the deadline reminder (C9) to school years and holiday periods.
@@ -74,4 +75,14 @@ func sendReminders(s *app.Service, today string) error {
 		}
 	}
 	return nil
+}
+
+// migrateClosedDays adds closing days to school years: no lunch care and no meals on these days.
+func migrateClosedDays(a core.App) error {
+	c, err := a.FindCollectionByNameOrId("school_years")
+	if err != nil {
+		return err
+	}
+	c.Fields.Add(schema.JSON("closed_days"))
+	return a.Save(c)
 }

@@ -1,6 +1,7 @@
 package lunch
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,7 +34,7 @@ type regRow struct {
 // Day list, meal counts, export and print use this function.
 func DayList(app core.App, yearID, date string) ([]Participant, error) {
 	wd := clock.Weekday(date)
-	if !strings.Contains("mo tu we th fr", wd) || wd == "" {
+	if !strings.Contains("mo tu we th fr", wd) || wd == "" || closed(app, yearID, date) {
 		return []Participant{}, nil
 	}
 	var regs []regRow
@@ -83,6 +84,12 @@ type Meals struct {
 	Regular    int    `json:"nicht_vegetarisch"`
 	Total      int    `json:"gesamt"`
 	Children   int    `json:"kinder"`
+	Closed     bool   `json:"geschlossen"`
+}
+
+func closed(app core.App, yearID, date string) bool {
+	y, err := app.FindRecordById("school_years", yearID)
+	return err == nil && slices.Contains(ClosedDays(y), date)
 }
 
 // CountMeals counts the day list by meal.
@@ -91,7 +98,7 @@ func CountMeals(app core.App, yearID, date string) (Meals, error) {
 	if err != nil {
 		return Meals{}, err
 	}
-	m := Meals{Date: date, Children: len(list)}
+	m := Meals{Date: date, Children: len(list), Closed: closed(app, yearID, date)}
 	for _, p := range list {
 		switch p.Meal {
 		case "vegetarisch":
