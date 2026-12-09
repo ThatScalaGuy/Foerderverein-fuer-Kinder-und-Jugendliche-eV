@@ -1,6 +1,6 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
-import { api, query, hasRole, requestKey } from '../../ui/src/api'
+import { api, query, hasRole, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
@@ -13,7 +13,13 @@ const MANDATE = ['mitglied-mandat']
 const canBank = () => hasRole(...MANDATE)
 
 /** mandateVersion is the mandate text version shown to the member now; it is stored with every mandate. */
-const mandateVersion = async () => (await api.get<{ mandat: { fassung: number } }>('/formulare/beitritt')).mandat.fassung
+const mandateVersion = async (): Promise<number | null> => {
+  try {
+    return (await api.get<{ mandat: { fassung: number } }>('/formulare/beitritt')).mandat.fassung
+  } catch {
+    return null // unknown: saving a mandate waits, the rest of the page still works
+  }
+}
 
 const statusLabel: Record<string, string> = {
   aktiv: 'aktiv', gekuendigt: 'gekündigt', eingegangen: 'eingegangen', in_pruefung: 'in Prüfung', aufgenommen: 'aufgenommen',
@@ -275,7 +281,7 @@ class MvBank extends Page {
   full: { mandatsreferenz: string; kontoinhaber: string; iban: string; erteilt_am: string; mandat_fassung: number } | null = null
   form = { kontoinhaber: '', iban: '' }
   open = false
-  version = 0
+  version: number | null = null
   async load() {
     this.version = await mandateVersion()
   }
@@ -295,8 +301,8 @@ class MvBank extends Page {
           <p class="hinweis">Das bisherige Mandat wird beendet. Es entsteht eine neue Mandatsreferenz.</p>
           <fv-feld label="Kontoinhaber" required .value=${this.form.kontoinhaber} .error=${this.fe('kontoinhaber')} @input=${(e: Event) => (this.form.kontoinhaber = val(e))}></fv-feld>
           <fv-feld label="IBAN" required .value=${this.form.iban} .error=${this.fe('iban')} @input=${(e: Event) => (this.form.iban = val(e))}></fv-feld>
-          <p class="hinweis">Gespeichert wird die Fassung ${this.version} des Mandatstexts.</p>
-          <p class="knoepfe"><button class="primaer" ?disabled=${this.busy || !this.version}>Mandat speichern</button></p>
+          <p class="hinweis">${this.version === null ? 'Die Fassung des Mandatstexts ist gerade nicht abrufbar. Bitte Seite neu laden.' : `Gespeichert wird die Fassung ${this.version} des Mandatstexts.`}</p>
+          <p class="knoepfe"><button class="primaer" ?disabled=${this.busy || this.version === null}>Mandat speichern</button></p>
         </form>
       </details>`
   }
@@ -321,7 +327,7 @@ class MvMitgliedNeu extends Page {
   joined = today()
   note = ''
   bank = { kontoinhaber: '', iban: '' }
-  version = 0
+  version: number | null = 0
   async load() {
     if (canBank()) this.version = await mandateVersion()
   }
@@ -347,6 +353,11 @@ class MvMitgliedNeu extends Page {
   private async save() {
     let id = ''
     const bank = this.bank.iban ? { kontoinhaber: this.bank.kontoinhaber, iban: this.bank.iban.replace(/\s+/g, ''), mandat_zustimmung: true } : undefined
+    if (bank && this.version === null) this.version = await mandateVersion()
+    if (bank && this.version === null) {
+      this.actionError = new ApiError(0, 'stoerung', 'Die Fassung des Mandatstexts ist gerade nicht abrufbar. Bitte erneut versuchen.')
+      return this.requestUpdate()
+    }
     const ok = await this.act(async () => {
       id = (await api.post<MemberRow>('/intern/mitglieder', { ...this.person, angehoerige: this.family, eintritt_am: this.joined, notiz: this.note, bank, mandat_fassung: this.version })).id
     }, '', false)

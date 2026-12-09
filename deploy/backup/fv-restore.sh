@@ -16,7 +16,9 @@ done
 load() {
 	while IFS= read -r line || [ -n "$line" ]; do
 		case $line in '' | '#'*) continue ;; esac
-		export "${line%%=*}=${line#*=}"
+		val=${line#*=}
+		case $val in \"*\" | \'*\') val=${val#?} val=${val%?} ;; esac
+		export "${line%%=*}=$val"
 	done <"$1"
 }
 load "/etc/fv/$svc.restic.env"
