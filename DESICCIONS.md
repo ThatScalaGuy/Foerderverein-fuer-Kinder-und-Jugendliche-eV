@@ -126,3 +126,4 @@ Switchable per holiday period, with a hold time of 1 to 168 hours (default 48). 
 
 ## D30 · Homepage and DOK-02 are not part of this repository
 `umsetzungsplanung.md` gives the homepage (WEB-01/02) to the editors as a separate track. This repository delivers only what the plan asks for there: the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`, the deadline behavior (an old link after the deadline creates nothing, cancellation stays possible) and the `test-period` command. All three are tested. DOK-02 (editing together at the same time) is "Im Eigenbau nicht vorgesehen". If the board needs it, a hosted Nextcloud replaces S5, and S5 exports its folder tree as ZIP for the move. That export is built and tested.
+Confirmed on 2026-12-09: neither the homepage nor DOK-02 is built in this repository.
