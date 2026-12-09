@@ -1,0 +1,159 @@
+// Shared form parts of S2: person, family and mandate.
+
+import { html, nothing } from 'lit'
+import { LightElement, fieldText } from '../../ui/src/elements'
+
+export interface Person {
+  vorname: string
+  nachname: string
+  strasse: string
+  plz: string
+  ort: string
+  email: string
+  telefon: string
+}
+export interface Relative {
+  rolle: 'erziehungsberechtigt' | 'kind'
+  vorname: string
+  nachname: string
+  email?: string
+  im_verteiler?: boolean
+}
+export interface Bank {
+  kontoinhaber: string
+  iban: string
+  mandat_zustimmung: boolean
+}
+
+export const emptyPerson = (): Person => ({ vorname: '', nachname: '', strasse: '', plz: '', ort: '', email: '', telefon: '' })
+export const roleLabel = (r: string) => (r === 'kind' ? 'Kind' : 'Erziehungsberechtigte Person')
+export const val = (e: Event) => (e.target as HTMLInputElement).value
+const email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+
+export function personMissing(p: Person): Record<string, string> {
+  const f: Record<string, string> = {}
+  for (const k of ['vorname', 'nachname', 'strasse', 'plz', 'ort', 'email'] as const) if (!p[k].trim()) f[k] = 'pflicht'
+  if (p.plz && !/^\d{5}$/.test(p.plz.trim())) f['plz'] = 'ungueltig'
+  if (p.email && !email.test(p.email.trim())) f['email'] = 'ungueltig'
+  return f
+}
+
+export function relativesMissing(rs: Relative[]): Record<string, string> {
+  const f: Record<string, string> = {}
+  rs.forEach((r, i) => {
+    if (!r.vorname.trim()) f[`angehoerige.${i}.vorname`] = 'pflicht'
+    if (!r.nachname.trim()) f[`angehoerige.${i}.nachname`] = 'pflicht'
+    if (r.email && !email.test(r.email.trim())) f[`angehoerige.${i}.email`] = 'ungueltig'
+  })
+  return f
+}
+
+/** ibanValid runs the mod 97 check like the server. */
+export function ibanValid(raw: string): boolean {
+  const s = raw.replace(/\s+/g, '').toUpperCase()
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false
+  const moved = s.slice(4) + s.slice(0, 4)
+  let rest = 0
+  for (const ch of moved) {
+    const n = ch >= 'A' ? String(ch.charCodeAt(0) - 55) : ch
+    for (const d of n) rest = (rest * 10 + Number(d)) % 97
+  }
+  return rest === 1
+}
+
+export function bankMissing(b: Bank): Record<string, string> {
+  const f: Record<string, string> = {}
+  if (!b.kontoinhaber.trim()) f['kontoinhaber'] = 'pflicht'
+  if (!b.iban.trim()) f['iban'] = 'pflicht'
+  else if (!ibanValid(b.iban)) f['iban'] = 'pruefziffer'
+  if (!b.mandat_zustimmung) f['mandat_zustimmung'] = 'pflicht'
+  return f
+}
+
+/** mv-person edits name, address and contact in place. */
+export class MvPerson extends LightElement {
+  static properties = { data: { attribute: false }, errors: { attribute: false } }
+  declare data: Person
+  declare errors: Record<string, string>
+  constructor() {
+    super()
+    this.errors = {}
+  }
+  render() {
+    const p = this.data
+    const f = (k: keyof Person, label: string, opts: { type?: string; ac?: string; req?: boolean } = {}) =>
+      html`<fv-feld label=${label} type=${opts.type ?? 'text'} autocomplete=${opts.ac ?? 'off'} ?required=${opts.req ?? true} .value=${p[k]}
+        .error=${fieldText(this.errors[k])} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
+    return html`<fieldset><legend>Mitglied</legend>
+      <div class="zeile">${f('vorname', 'Vorname', { ac: 'given-name' })}${f('nachname', 'Nachname', { ac: 'family-name' })}</div>
+      ${f('strasse', 'Straße und Hausnummer', { ac: 'street-address' })}
+      <div class="zeile">${f('plz', 'PLZ', { ac: 'postal-code' })}${f('ort', 'Ort', { ac: 'address-level2' })}</div>
+      <div class="zeile">${f('email', 'E-Mail', { type: 'email', ac: 'email' })}${f('telefon', 'Telefon (freiwillig)', { type: 'tel', ac: 'tel', req: false })}</div>
+    </fieldset>`
+  }
+}
+
+/** mv-familie edits the list of relatives in place. */
+export class MvFamilie extends LightElement {
+  static properties = { data: { attribute: false }, errors: { attribute: false } }
+  declare data: Relative[]
+  declare errors: Record<string, string>
+  constructor() {
+    super()
+    this.errors = {}
+  }
+  private add(rolle: Relative['rolle']) {
+    this.data.push({ rolle, vorname: '', nachname: '', email: '', im_verteiler: false })
+    this.requestUpdate()
+  }
+  render() {
+    return html`${this.data.map((r, i) => html`<fieldset>
+        <legend>${roleLabel(r.rolle)}</legend>
+        <div class="zeile">
+          <fv-feld label="Vorname" required .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`])} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
+          <fv-feld label="Nachname" required .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`])} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
+        </div>
+        ${r.rolle === 'erziehungsberechtigt'
+          ? html`<fv-feld label="E-Mail (freiwillig)" type="email" .value=${r.email ?? ''} .error=${fieldText(this.errors[`angehoerige.${i}.email`])} @input=${(e: Event) => (r.email = val(e))}></fv-feld>
+              <label class="check"><input type="checkbox" .checked=${!!r.im_verteiler} @change=${(e: Event) => (r.im_verteiler = (e.target as HTMLInputElement).checked)} /><span>Diese Person bekommt die Vereinsinfos per E-Mail.</span></label>`
+          : nothing}
+        <p><button type="button" @click=${() => { this.data.splice(i, 1); this.requestUpdate() }}>Entfernen</button></p>
+      </fieldset>`)}
+      <p class="knoepfe">
+        <button type="button" @click=${() => this.add('erziehungsberechtigt')}>Erziehungsberechtigte Person hinzufügen</button>
+        <button type="button" @click=${() => this.add('kind')}>Kind hinzufügen</button>
+      </p>`
+  }
+}
+
+/** mv-mandat edits holder and IBAN; shows the mandate text and the consent box. */
+export class MvMandat extends LightElement {
+  static properties = { data: { attribute: false }, errors: { attribute: false }, text: {} }
+  declare data: Bank
+  declare errors: Record<string, string>
+  declare text: string
+  constructor() {
+    super()
+    this.errors = {}
+    this.text = ''
+  }
+  render() {
+    const b = this.data
+    return html`<fieldset><legend>SEPA-Lastschriftmandat</legend>
+      ${this.text ? html`<pre class="text">${this.text}</pre>` : nothing}
+      <fv-feld label="Kontoinhaber" required autocomplete="name" .value=${b.kontoinhaber} .error=${fieldText(this.errors['kontoinhaber'])} @input=${(e: Event) => (b.kontoinhaber = val(e))}></fv-feld>
+      <fv-feld label="IBAN" required autocomplete="off" .value=${b.iban} .error=${fieldText(this.errors['iban'])} @input=${(e: Event) => (b.iban = val(e))}></fv-feld>
+      <label class="check"><input type="checkbox" .checked=${b.mandat_zustimmung} @change=${(e: Event) => { b.mandat_zustimmung = (e.target as HTMLInputElement).checked }} />
+        <span>Ich erteile das SEPA-Lastschriftmandat.</span></label>
+      ${this.errors['mandat_zustimmung'] ? html`<p class="fehlertext">Bitte erteilen Sie das Mandat.</p>` : nothing}
+    </fieldset>`
+  }
+}
+
+/** masked shows only the last four IBAN digits. */
+export const masked = (iban: string) => {
+  const s = iban.replace(/\s+/g, '')
+  return s.length > 4 ? `${s.slice(0, 2)}** **** **** **** ${s.slice(-4)}` : s
+}
+
+for (const [n, c] of [['mv-person', MvPerson], ['mv-familie', MvFamilie], ['mv-mandat', MvMandat]] as const) if (!customElements.get(n)) customElements.define(n, c)

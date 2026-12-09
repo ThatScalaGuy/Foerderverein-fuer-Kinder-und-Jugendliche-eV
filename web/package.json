@@ -1,0 +1,19 @@
+{
+  "name": "foerderverein-web",
+  "private": true,
+  "type": "module",
+  "workspaces": ["ui", "membership", "care", "documents"],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "dependencies": {
+    "lit": "3.3.3"
+  }
+}
