@@ -199,6 +199,10 @@ func ReapplyManual(app core.App) (n int, kept []string, err error) {
 			if err != nil {
 				continue
 			}
+			if used, err := referenced(app, rec); err != nil || used {
+				next = append(next, d)
+				continue
+			}
 			if err := app.Delete(rec); err != nil {
 				next = append(next, d)
 				continue
@@ -243,4 +247,34 @@ func PlatformTypes() []DataType {
 		{Name: "deletion_runs", Description: "Nachweise der Löschläufe, Frist ab Erstellung",
 			Candidates: CreatedBefore("deletion_runs", "")},
 	}
+}
+
+// referenced reports whether another record still points to rec through a relation without cascade.
+// PocketBase would clear an optional relation silently (a subfolder would lose its parent), so such
+// a record is kept for a manual check instead.
+func referenced(app core.App, rec *core.Record) (bool, error) {
+	cols, err := app.FindAllCollections()
+	if err != nil {
+		return false, err
+	}
+	for _, c := range cols {
+		for _, f := range c.Fields {
+			rf, ok := f.(*core.RelationField)
+			if !ok || rf.CollectionId != rec.Collection().Id || rf.CascadeDelete {
+				continue
+			}
+			op := "="
+			if rf.IsMultiple() {
+				op = "?="
+			}
+			found, err := app.FindRecordsByFilter(c.Name, rf.Name+" "+op+" {:id}", "", 1, 0, dbx.Params{"id": rec.Id})
+			if err != nil {
+				return false, err
+			}
+			if len(found) > 0 {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

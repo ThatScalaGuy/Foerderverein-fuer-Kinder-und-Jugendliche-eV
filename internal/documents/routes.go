@@ -541,7 +541,17 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		ql := strings.ToLower(q)
 		own := rows[:0]
 		for _, d := range rows {
-			if r.admin || r.Folder(d.Folder) >= Read || strings.Contains(strings.ToLower(d.Title+" "+d.Tags+" "+d.Filename), ql) {
+			if r.admin || r.Folder(d.Folder) >= Read || strings.Contains(strings.ToLower(d.Title+" "+d.Tags), ql) {
+				own = append(own, d)
+				continue
+			}
+			// Any version's file name counts, as in the query above.
+			var n int
+			if err := s.App.DB().NewQuery(`SELECT COUNT(*) FROM versions WHERE document = {:d} AND LOWER(filename) LIKE {:q} ESCAPE '\'`).
+				Bind(dbx.Params{"d": d.ID, "q": like}).Row(&n); err != nil {
+				return err
+			}
+			if n > 0 {
 				own = append(own, d)
 			}
 		}

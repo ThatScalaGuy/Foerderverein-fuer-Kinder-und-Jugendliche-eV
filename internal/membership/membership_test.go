@@ -359,3 +359,20 @@ func TestMandateReferenceNeverReused(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// The full list sorts like the screen (German order), so the export matches it.
+func TestMembersSortGerman(t *testing.T) {
+	f := setup(t)
+	for _, n := range []string{"Zimmer", "von Bach", "Özdemir", "Adam"} {
+		p := map[string]any{"vorname": "X", "nachname": n, "strasse": "S", "plz": "1", "ort": "O", "email": "x@example.org", "eintritt_am": "2027-01-01"}
+		f.env.Do("POST", "/api/v1/intern/mitglieder", p, &f.board).Expect(t, 201)
+	}
+	r := f.env.Do("GET", "/api/v1/intern/mitglieder?sortierung=nachname", nil, &f.board).Expect(t, 200).JSON(t)
+	var got []string
+	for _, m := range r["eintraege"].([]any) {
+		got = append(got, m.(map[string]any)["nachname"].(string))
+	}
+	if strings.Join(got, ",") != "Adam,Özdemir,von Bach,Zimmer" {
+		t.Fatal(got)
+	}
+}

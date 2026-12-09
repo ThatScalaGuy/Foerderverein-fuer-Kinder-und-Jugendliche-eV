@@ -12,6 +12,7 @@ import (
 
 	"github.com/thatscalaguy/foerderverein/internal/documents"
 	"github.com/thatscalaguy/foerderverein/internal/platform/auth"
+	"github.com/thatscalaguy/foerderverein/internal/platform/retention"
 	"github.com/thatscalaguy/foerderverein/internal/platform/testutil"
 )
 
@@ -188,5 +189,22 @@ func TestTrashSharesAndExport(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "Verein/Vorstand neu/a.pdf,Verein/Vorstand neu/2027/b.pdf" {
 		t.Fatal(names)
+	}
+}
+
+// After a restore, a folder deleted by hand may have a subfolder again. It must be kept, not orphan the subfolder.
+func TestReapplyKeepsFolderInUse(t *testing.T) {
+	f := setup(t)
+	a := f.env.Do("POST", "/api/v1/intern/ordner", map[string]string{"name": "A", "eltern": f.protocols}, &f.board).Expect(t, 201).JSON(t)["id"].(string)
+	empty := f.env.Do("POST", "/api/v1/intern/ordner", map[string]string{"name": "Leer", "eltern": f.protocols}, &f.board).Expect(t, 201).JSON(t)["id"].(string)
+	f.env.Do("POST", "/api/v1/intern/ordner", map[string]string{"name": "B", "eltern": a}, &f.board).Expect(t, 201)
+	for _, id := range []string{a, empty} {
+		if err := retention.RecordManual(f.env.App, "folders", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, kept, err := retention.ReapplyManual(f.env.App)
+	if err != nil || n != 1 || len(kept) != 1 || kept[0] != "folders/"+a {
+		t.Fatal(n, kept, err)
 	}
 }

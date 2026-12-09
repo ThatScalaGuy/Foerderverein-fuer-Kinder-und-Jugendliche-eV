@@ -1,10 +1,13 @@
 package membership
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 
 	"github.com/thatscalaguy/foerderverein/internal/platform/access"
 	"github.com/thatscalaguy/foerderverein/internal/platform/audit"
@@ -312,6 +315,36 @@ func (q ListQuery) build(collection string, statusAllowed bool) (string, string,
 	return filter, col, params, nil
 }
 
+// textSort holds the fields of the text sort keys. SQLite sorts them bytewise; the list on
+// screen sorts in German order (umlauts, case), so full lists are sorted here the same way.
+var textSort = map[string][]string{"nachname": {"last_name", "first_name"}, "ort": {"city", "street"}, "email": {"email"}}
+
+func (q ListQuery) sortText(recs []*core.Record) {
+	key, desc := strings.CutPrefix(q.Sort, "-")
+	if key == "" {
+		key = "nachname"
+	}
+	fields, ok := textSort[key]
+	if !ok || q.Page > 0 {
+		return
+	}
+	c := collate.New(language.German, collate.IgnoreCase)
+	text := func(r *core.Record) string {
+		parts := make([]string, len(fields))
+		for i, f := range fields {
+			parts[i] = r.GetString(f)
+		}
+		return strings.Join(parts, " ")
+	}
+	slices.SortStableFunc(recs, func(a, b *core.Record) int {
+		r := c.CompareString(text(a), text(b))
+		if desc {
+			return -r
+		}
+		return r
+	})
+}
+
 // Members lists the active list.
 func Members(app core.App, q ListQuery) ([]MemberRow, int, error) {
 	filter, sort, params, err := q.build("members", true)
@@ -327,6 +360,7 @@ func Members(app core.App, q ListQuery) ([]MemberRow, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	q.sortText(recs)
 	out := []MemberRow{}
 	for _, r := range recs {
 		out = append(out, memberRow(r))
@@ -359,6 +393,7 @@ func Former(app core.App, q ListQuery) ([]FormerRow, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	q.sortText(recs)
 	out := []FormerRow{}
 	for _, r := range recs {
 		out = append(out, FormerRow{r.Id, r.GetInt("member_number"), r.GetString("first_name"), r.GetString("last_name"), r.GetString("joined_on"), r.GetString("exit_on")})
