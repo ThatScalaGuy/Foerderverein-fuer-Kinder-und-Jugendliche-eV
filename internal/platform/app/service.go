@@ -219,9 +219,6 @@ func Main(def Definition) {
 		Use:   "reapply-deletions",
 		Short: "Delete again all manually deleted records (after a restore)",
 		RunE: func(*cobra.Command, []string) error {
-			if err := pb.Bootstrap(); err != nil {
-				return err
-			}
 			if err := pb.RunAllMigrations(); err != nil {
 				return err
 			}
