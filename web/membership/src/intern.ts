@@ -10,6 +10,8 @@ import { emptyPerson, roleLabel, masked, val, type Person, type Relative } from 
 
 const BOARD = ['mitglied-vorstand']
 const MANDATE = ['mitglied-mandat']
+/** OPS is the only group that sees the operations pages (D32). */
+const OPS = ['mitglied-betrieb']
 const canBank = () => hasRole(...MANDATE)
 
 /** mandateVersion is the mandate text version shown to the member now; it is stored with every mandate. */
@@ -55,7 +57,7 @@ class MvOverview extends Page {
         <div class="card"><h2>Offene Anträge</h2><p class="figure">${d.offene_antraege}</p><a href="/internal/applications">Anträge</a></div>
         <div class="card"><h2>Offene Kündigungen</h2><p class="figure">${d.offene_kuendigungen}</p><a href="/internal/cancellations">Kündigungen</a></div>
         <div class="card"><h2>Mitglieder</h2><p class="figure">${d.mitglieder}</p><a href="/internal/members">Mitgliederliste</a></div>
-        ${d.zustellfehler ? html`<div class="card"><h2>Zustellfehler</h2><p class="figure full">${d.zustellfehler}</p><a href="/internal/ops">Betrieb</a></div>` : nothing}
+        ${d.zustellfehler ? html`<div class="card"><h2>Zustellfehler</h2><p class="figure full">${d.zustellfehler}</p>${hasRole(...OPS) ? html`<a href="/internal/ops">Betrieb</a>` : nothing}</div>` : nothing}
       </div>
       <h2>Austritte in den nächsten 60 Tagen</h2>
       ${d.anstehende_austritte.length === 0 ? html`<p>Keine.</p>` : html`<ul>${d.anstehende_austritte.map((m) => html`<li>${day(m.austritt_am!)}: <a href=${`/internal/members/${m.id}`}>${m.nachname}, ${m.vorname}</a> (${m.mitgliedsnummer})</li>`)}</ul>`}`
@@ -527,19 +529,19 @@ for (const [n, c] of [
   ['mv-kuendigung-pruefen', MvCancellationReview], ['mv-kuendigung-neu', MvCancellationNew], ['mv-ehemalige', MvFormerMembers],
 ] as const)
   customElements.define(n, c)
-defineOps()
+defineOps(OPS)
 FvTexts.labels = { privacy: 'Datenschutzhinweise', mandate: 'Mandatstext', application_notice: 'Hinweis Beitrittsformular', cancellation_notice: 'Hinweis Kündigungsformular' }
 
 void startIntern(
   'Mitglieder intern',
   [
-    { href: '/internal/', label: 'Übersicht' },
-    { href: '/internal/applications', label: 'Anträge' },
-    { href: '/internal/members', label: 'Mitglieder' },
-    { href: '/internal/cancellations', label: 'Kündigungen' },
-    { href: '/internal/outbox', label: 'Rundmail' },
-    { href: '/internal/texts', label: 'Texte' },
-    { href: '/internal/ops', label: 'Betrieb' },
+    { href: '/internal/', label: 'Übersicht', roles: BOARD },
+    { href: '/internal/applications', label: 'Anträge', roles: BOARD },
+    { href: '/internal/members', label: 'Mitglieder', roles: BOARD },
+    { href: '/internal/cancellations', label: 'Kündigungen', roles: BOARD },
+    { href: '/internal/outbox', label: 'Rundmail', roles: BOARD },
+    { href: '/internal/texts', label: 'Texte', roles: BOARD },
+    { href: '/internal/ops', label: 'Betrieb', roles: OPS },
   ],
   [
     { path: '/internal', render: () => html`<mv-uebersicht></mv-uebersicht>` },
@@ -554,5 +556,5 @@ void startIntern(
     { path: '/internal/former', render: () => html`<mv-ehemalige></mv-ehemalige>` },
     ...opsRoutes(true, true),
   ],
-  BOARD,
+  [...BOARD, ...OPS],
 )

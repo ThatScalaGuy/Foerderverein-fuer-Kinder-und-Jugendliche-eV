@@ -19,6 +19,9 @@ const (
 // RoleAdmin may change folders and shares everywhere and so reads everything.
 const RoleAdmin = "dokumente-verwaltung"
 
+// RoleOps sees the operations pages: retention, sessions and the outbox.
+const RoleOps = "dokumente-betrieb"
+
 var rightLevel = map[string]int{"read": Read, "write": Write}
 
 // share holds the shares relevant for one person, loaded once per request.

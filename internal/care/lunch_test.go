@@ -21,7 +21,8 @@ func setupLunch(t *testing.T) *lunchFixture {
 	t.Helper()
 	env := testutil.New(t, care.Definition(), now)
 	f := &lunchFixture{env: env, lead: env.Login("leitung", lead), team: env.Login("team", team)}
-	env.Do("PUT", "/api/v1/internal/ops/retention/lunch_registrations", map[string]any{"tage": 365, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	ops := env.Login("betrieb", care.RoleOps)
+	env.Do("PUT", "/api/v1/internal/ops/retention/lunch_registrations", map[string]any{"tage": 365, "beschlossen_am": "2027-01-10"}, &ops).Expect(t, 204)
 	y := env.Do("POST", "/api/v1/internal/lunch/school-years", map[string]any{
 		"kennung": "2026-27", "bezeichnung": "Schuljahr 2026/27", "beginn": "2026-09-14", "ende": "2027-07-30",
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(240 * time.Hour),
@@ -180,7 +181,8 @@ func TestReminderSkipsBrokenAudience(t *testing.T) {
 	p := f.env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{"kennung": "aaa", "bezeichnung": "Ostern",
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(240 * time.Hour)}, &f.lead).Expect(t, 201).JSON(t)
 	pid := p["id"].(string)
-	f.env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	ops := f.env.Login("betrieb", care.RoleOps)
+	f.env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ops).Expect(t, 204)
 	f.env.Do("PUT", "/api/v1/internal/holiday/periods/"+pid+"/days", []map[string]any{{"datum": "2027-03-29", "kapazitaet": 5}}, &f.lead).Expect(t, 200)
 	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+pid+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
 	day := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)["tage"].([]any)[0].(map[string]any)["id"].(string)

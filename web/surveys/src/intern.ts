@@ -8,6 +8,8 @@ import { defineOps, opsRoutes } from '../../ui/src/ops'
 import type { Field } from './public'
 
 const EDITOR = 'abfragen-pflege'
+/** OPS is the only group that sees the operations pages (D32). */
+const OPS = 'abfragen-betrieb'
 
 interface Survey {
   id: string
@@ -173,14 +175,14 @@ class AbResults extends Page {
 }
 
 for (const [n, c] of [['ab-liste', AbList], ['ab-editor', AbEditor], ['ab-auswertung', AbResults]] as const) customElements.define(n, c)
-defineOps()
+defineOps([OPS])
 
 void startIntern(
   'Umfragen',
   [
-    { href: '/internal/', label: 'Umfragen' },
-    { href: '/internal/texts', label: 'Texte' },
-    { href: '/internal/ops', label: 'Betrieb' },
+    { href: '/internal/', label: 'Umfragen', roles: [EDITOR] },
+    { href: '/internal/texts', label: 'Texte', roles: [EDITOR] },
+    { href: '/internal/ops', label: 'Betrieb', roles: [OPS] },
   ],
   [
     { path: '/internal', render: () => html`<ab-liste></ab-liste>` },
@@ -189,5 +191,5 @@ void startIntern(
     { path: '/internal/surveys/:id/evaluation', render: (p) => html`<ab-auswertung .sid=${p.id}></ab-auswertung>` },
     ...opsRoutes(false, true),
   ],
-  [EDITOR],
+  [EDITOR, OPS],
 )

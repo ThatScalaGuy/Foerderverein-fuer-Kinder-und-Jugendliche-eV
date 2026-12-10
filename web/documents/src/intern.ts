@@ -8,6 +8,8 @@ import { defineOps, opsRoutes } from '../../ui/src/ops'
 import { LightElement, fieldText, type Column } from '../../ui/src/elements'
 
 const ADMIN = 'dokumente-verwaltung'
+/** OPS is the only group that sees the operations pages (D32). */
+const OPS = 'dokumente-betrieb'
 const MAX_UPLOAD = 25 << 20
 const EXTENSIONS = ['.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.odt', '.ods', '.odp', '.txt', '.csv', '.md', '.jpg', '.jpeg', '.png']
 const val = (e: Event) => (e.target as HTMLInputElement).value
@@ -392,7 +394,7 @@ for (const [n, c] of [
   ['dk-dokument', DkDocument], ['dk-freigaben', DkShares], ['dk-papierkorb', DkTrash],
 ] as const)
   customElements.define(n, c)
-defineOps()
+defineOps([OPS])
 
 void startIntern(
   'Dokumente',
@@ -400,7 +402,7 @@ void startIntern(
     { href: '/internal/', label: 'Dokumente' },
     { href: '/internal/trash', label: 'Papierkorb' },
     { href: '/internal/admin', label: 'Verwaltung', roles: [ADMIN] },
-    { href: '/internal/ops', label: 'Betrieb', roles: [ADMIN] },
+    { href: '/internal/ops', label: 'Betrieb', roles: [OPS] },
   ],
   [
     { path: '/internal', render: () => html`<dk-start></dk-start>` },

@@ -33,6 +33,7 @@ Das PocketBase-Dashboard ist nur über einen SSH-Tunnel erreichbar: `ssh -L 8092
 - Ein OIDC-Client je Dienst, Client-ID wie in der Env-Datei (`fv-mitglied`, `fv-betreuung`, `fv-dokumente`, `fv-abfragen`).
 - Callback-URL: `https://<dienst>.verein.example/auth/callback`. Logout-URL: `https://<dienst>.verein.example/`.
 - Gruppen sind die Rollen: `mitglied-vorstand`, `mitglied-mandat`, `betreuung-leitung`, `betreuung-team`, `dokumente-verwaltung`, `abfragen-pflege` und für Dokumentfreigaben `gruppe-…`.
+- Je Dienst eine Gruppe für den Betrieb (D32): `mitglied-betrieb`, `betreuung-betrieb`, `dokumente-betrieb`, `abfragen-betrieb`. Nur diese Gruppe sieht Status, Postausgang, Fristen, Sitzungen und Protokoll. Ohne sie kann niemand Fristen setzen, und ohne Frist lassen sich Schuljahre, Ferienzeiträume und Umfragen nicht öffnen.
 - Je Client nur die Gruppen erlauben, die der Dienst kennt. Der Dienst liest die Gruppen bei jeder Anmeldung.
 - Ein Entzug wirkt bei der nächsten Anmeldung. Sofort wirkt er über „Sitzungen beenden“ auf der Betriebsseite des Dienstes.
 - Pocket ID braucht zwei Verwalter. Bei jedem Vorstandswechsel die Verwalter, die Serverzugänge, den Feldschlüssel und die Sicherungspasswörter prüfen.

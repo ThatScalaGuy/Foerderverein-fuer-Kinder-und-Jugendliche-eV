@@ -17,18 +17,22 @@ import (
 // RoleEditor creates surveys and reads the answers.
 const RoleEditor = "abfragen-pflege"
 
+// RoleOps sees the operations pages: retention, sessions and the outbox.
+const RoleOps = "abfragen-betrieb"
+
 // TextPrivacy is the key of the privacy notice shown on every survey.
 const TextPrivacy = "privacy"
 
 // Definition of fv-abfragen.
 func Definition() app.Definition {
 	return app.Definition{
-		Name:       "fv-abfragen",
-		Roles:      []string{RoleEditor},
-		OpsRoles:   []string{RoleEditor},
-		Migrations: []app.Migration{{Name: "0002_surveys.go", Up: migrateCollections}},
-		UI:         surveyui.Files(),
-		TextKeys:   []string{TextPrivacy},
+		Name:         "fv-abfragen",
+		Roles:        []string{RoleEditor, RoleOps},
+		ContentRoles: []string{RoleEditor},
+		OpsRoles:     []string{RoleOps},
+		Migrations:   []app.Migration{{Name: "0002_surveys.go", Up: migrateCollections}},
+		UI:           surveyui.Files(),
+		TextKeys:     []string{TextPrivacy},
 		DataTypes: []retention.DataType{{
 			Name: "surveys", Description: "Beendete Umfragen mit allen Antworten, Frist ab Ende der Umfrage",
 			Candidates: func(app core.App, cutoff string) ([]*core.Record, error) {

@@ -38,7 +38,8 @@ func setup(t *testing.T, capacity ...int) *fixture {
 
 func setupOn(t *testing.T, env *testutil.Env, capacity ...int) *fixture {
 	f := &fixture{env: env, lead: env.Login("leitung", lead), team: env.Login("team", team)}
-	env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	ops := env.Login("betrieb", care.RoleOps)
+	env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ops).Expect(t, 204)
 	p := env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{
 		"kennung": "ostern-2027", "bezeichnung": "Ostern 2027", "zeiten": []string{"12:00", "14:00"},
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(48 * time.Hour),

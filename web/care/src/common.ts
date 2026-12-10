@@ -6,6 +6,8 @@ import { instant } from '../../ui/src/format'
 
 export const TEAM = ['betreuung-team', 'betreuung-leitung']
 export const LEAD = ['betreuung-leitung']
+/** OPS is the only group that sees the operations pages (D32). */
+export const OPS = ['betreuung-betrieb']
 export const isLead = () => hasRole(...LEAD)
 
 export interface PeriodBase {

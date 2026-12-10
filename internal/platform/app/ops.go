@@ -20,6 +20,12 @@ import (
 
 // registerOps adds the shared internal routes: operations page, retention, sessions, outbox, mailings and texts.
 func registerOps(s *Service, in *auth.Internal) {
+	if content := s.Def.ContentRoles; len(content) > 0 {
+		registerTexts(s, in, content)
+		if s.Audiences != nil {
+			registerMailings(s, in, content)
+		}
+	}
 	roles := s.Def.OpsRoles
 	if len(roles) == 0 {
 		return
@@ -145,8 +151,12 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.JSON(200, map[string]int{"beendet": n})
 	})
 
-	in.GET("/ops/log", roles, func(e *core.RequestEvent, p *access.Person) error {
+	// The history of one object (the member record reads its own) is open to every role of the service.
+	in.GET("/ops/log", []string{access.SignedIn}, func(e *core.RequestEvent, p *access.Person) error {
 		q := e.Request.URL.Query()
+		if !p.Has(roles...) && (q.Get("objekt_art") == "" || q.Get("objekt_id") == "") {
+			return web.Forbidden()
+		}
 		page, _ := strconv.Atoi(q.Get("seite"))
 		filter, params := "id != ''", dbx.Params{}
 		if v := q.Get("objekt_art"); v != "" {
@@ -194,11 +204,6 @@ func registerOps(s *Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-
-	registerTexts(s, in, roles)
-	if s.Audiences != nil {
-		registerMailings(s, in, roles)
-	}
 }
 
 func registerTexts(s *Service, in *auth.Internal, roles []string) {

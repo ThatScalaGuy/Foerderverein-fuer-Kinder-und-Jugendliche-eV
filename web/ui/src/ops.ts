@@ -1,7 +1,7 @@
 // Internal pages every service shares: operations, texts and mailings.
 
 import { html, nothing } from 'lit'
-import { api } from './api'
+import { api, hasRole } from './api'
 import { Page, stamp } from './page'
 import { instant, fromLocalInput } from './format'
 import { navigate } from './router'
@@ -41,6 +41,9 @@ interface Entry {
   objekt_id: string
   felder: string[]
 }
+
+/** opsRoles may retry deliveries; set by defineOps. */
+let opsRoles: string[] = []
 
 const outboxStatus: Record<string, string> = { open: 'offen', sent: 'zugestellt', failed: 'Fehler, neuer Versuch folgt', abandoned: 'aufgegeben' }
 
@@ -335,14 +338,15 @@ export class FvMailingDetail extends Page {
         : html`<h2>Zustellung</h2>
             <ul>${(m.zustellung ?? []).map((z) => html`<li>${outboxStatus[z.status] ?? z.status}: ${z.anzahl}</li>`)}</ul>
             ${(m.fehler ?? []).length
-              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} <button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button></li>`)}</ul>`
+              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} ${hasRole(...opsRoles) ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button>` : nothing}</li>`)}</ul>`
               : nothing}`}
       <p><a href="/internal/outbox">Zurück zur Übersicht</a></p>`
   }
 }
 
 /** opsRoutes are the shared internal routes. Mailings only where the service has audiences. */
-export function defineOps() {
+export function defineOps(ops: string[]) {
+  opsRoles = ops
   for (const [n, c] of [['fv-betrieb', FvOperations], ['fv-texte', FvTexts], ['fv-post-liste', FvMailingList], ['fv-post-neu', FvMailingNew], ['fv-post-detail', FvMailingDetail]] as const)
     if (!customElements.get(n)) customElements.define(n, c)
 }

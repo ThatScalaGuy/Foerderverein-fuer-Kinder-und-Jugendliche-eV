@@ -20,6 +20,7 @@ import (
 const (
 	RoleBoard   = "mitglied-vorstand"
 	RoleMandate = "mitglied-mandat"
+	RoleOps     = "mitglied-betrieb"
 )
 
 var (
@@ -49,8 +50,9 @@ func domainOf(s *app.Service) *Membership {
 func Definition() app.Definition {
 	return app.Definition{
 		Name:          "fv-mitglied",
-		Roles:         []string{RoleBoard, RoleMandate},
-		OpsRoles:      board,
+		Roles:         []string{RoleBoard, RoleMandate, RoleOps},
+		ContentRoles:  board,
+		OpsRoles:      []string{RoleOps},
 		Migrations:    []app.Migration{{Name: "0002_membership.go", Up: migrateCollections}},
 		UI:            memberui.Files(),
 		Templates:     templates,

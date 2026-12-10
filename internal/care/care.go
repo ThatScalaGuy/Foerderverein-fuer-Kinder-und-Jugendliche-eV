@@ -22,6 +22,7 @@ import (
 const (
 	RoleTeam = "betreuung-team"
 	RoleLead = "betreuung-leitung"
+	RoleOps  = "betreuung-betrieb"
 )
 
 var (
@@ -70,17 +71,18 @@ func DomainOf(s *app.Service) *Domain { return domainOf(s) }
 // Definition of fv-betreuung.
 func Definition() app.Definition {
 	return app.Definition{
-		Name:       "fv-betreuung",
-		Roles:      []string{RoleTeam, RoleLead},
-		OpsRoles:   lead,
-		Migrations: []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}, {Name: "0005_care_confirm.go", Up: migrateConfirm}},
-		UI:         careui.Files(),
-		Templates:  templates,
-		TextKeys:   []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},
-		DataTypes:  dataTypes(),
-		Audiences:  func(s *app.Service) outbox.Audiences { return audiences{} },
-		Routes:     routes,
-		Jobs:       jobs,
+		Name:         "fv-betreuung",
+		Roles:        []string{RoleTeam, RoleLead, RoleOps},
+		ContentRoles: lead,
+		OpsRoles:     []string{RoleOps},
+		Migrations:   []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}, {Name: "0005_care_confirm.go", Up: migrateConfirm}},
+		UI:           careui.Files(),
+		Templates:    templates,
+		TextKeys:     []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},
+		DataTypes:    dataTypes(),
+		Audiences:    func(s *app.Service) outbox.Audiences { return audiences{} },
+		Routes:       routes,
+		Jobs:         jobs,
 		Metrics: func(s *app.Service) (map[string]any, error) {
 			return map[string]any{"abgewiesene_buchungen": domainOf(s).Holiday.Rejected()}, nil
 		},

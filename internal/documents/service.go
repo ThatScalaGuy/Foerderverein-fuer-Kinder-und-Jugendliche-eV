@@ -17,8 +17,8 @@ import (
 func Definition() app.Definition {
 	return app.Definition{
 		Name:       "fv-dokumente",
-		Roles:      []string{RoleAdmin, "gruppe-*"},
-		OpsRoles:   []string{RoleAdmin},
+		Roles:      []string{RoleAdmin, RoleOps, "gruppe-*"},
+		OpsRoles:   []string{RoleOps},
 		Migrations: []app.Migration{{Name: "0002_documents.go", Up: migrateCollections}},
 		UI:         docui.Files(),
 		DataTypes: []retention.DataType{{

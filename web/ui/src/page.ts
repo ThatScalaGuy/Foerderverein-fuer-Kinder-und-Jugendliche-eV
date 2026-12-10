@@ -152,14 +152,16 @@ export async function startIntern(service: string, nav: NavItem[], routes: Route
     )
     return
   }
+  const visible = nav.filter((n) => !n.roles || hasRole(...n.roles))
+  // People with only the ops group have no start page of their own.
+  if ((location.pathname === '/internal' || location.pathname === '/internal/') && visible.length && visible[0].href !== '/internal/')
+    history.replaceState(null, '', visible[0].href)
   const draw = () => {
     const p = location.pathname
     render(
       html`<fv-seite service=${service}>
         <ul slot="nav" class="main-nav">
-          ${nav
-            .filter((n) => !n.roles || hasRole(...n.roles))
-            .map((n) => {
+          ${visible.map((n) => {
               const active = n.href === '/internal/' ? p === '/internal/' || p === '/internal' : p.startsWith(n.href)
               return html`<li><a href=${n.href} aria-current=${active ? 'page' : 'false'}>${n.label}</a></li>`
             })}

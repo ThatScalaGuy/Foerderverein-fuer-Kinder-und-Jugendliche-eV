@@ -36,10 +36,10 @@ flowchart TB
 | Dienst | Adresse (Platzhalter) | Programm | Öffentlich erreichbar | Pocket-ID-Gruppen |
 |---|---|---|---|---|
 | Anmeldung | `login.verein.example` | Pocket ID | Anmeldeseite | – |
-| S2 Mitgliedschaft | `mitglied.verein.example` | `fv-mitglied` | `/beitritt`, `/kuendigung` | `mitglied-vorstand`, `mitglied-mandat` |
-| S3 Betreuung | `betreuung.verein.example` | `fv-betreuung` | `/mittag`, `/ferien` | `betreuung-leitung`, `betreuung-team` |
-| S5 Dokumente | `dokumente.verein.example` | `fv-dokumente` | nichts | `dokumente-verwaltung`, `gruppe-…` |
-| S4 Abfragen (Ausbau) | `abfragen.verein.example` | `fv-abfragen` | einzelne Umfragen | `abfragen-pflege` |
+| S2 Mitgliedschaft | `mitglied.verein.example` | `fv-mitglied` | `/beitritt`, `/kuendigung` | `mitglied-vorstand`, `mitglied-mandat`, `mitglied-betrieb` |
+| S3 Betreuung | `betreuung.verein.example` | `fv-betreuung` | `/mittag`, `/ferien` | `betreuung-leitung`, `betreuung-team`, `betreuung-betrieb` |
+| S5 Dokumente | `dokumente.verein.example` | `fv-dokumente` | nichts | `dokumente-verwaltung`, `dokumente-betrieb`, `gruppe-…` |
+| S4 Abfragen (Ausbau) | `abfragen.verein.example` | `fv-abfragen` | einzelne Umfragen | `abfragen-pflege`, `abfragen-betrieb` |
 
 Jeder Dienst ist ein eigenes Programm mit eigenem Datenverzeichnis, eigenem Betriebssystemnutzer, eigenem Pocket-ID-Client und eigener Sicherung. Die Dienste rufen einander nicht auf. Server A trägt die Bankdaten und den Anmeldedienst, Server B die Dienste mit dem meisten öffentlichen Verkehr. Die Sparvariante mit einem Server ist möglich; dann trennen nur Betriebssystemnutzer und systemd-Einschränkungen die Dienste, und wer den Server übernimmt, hat alles.
 

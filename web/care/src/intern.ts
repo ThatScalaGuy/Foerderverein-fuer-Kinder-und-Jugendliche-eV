@@ -5,7 +5,7 @@ import { Page, startIntern, stamp } from '../../ui/src/page'
 import { weekdayDay, today } from '../../ui/src/format'
 import { defineOps, opsRoutes, FvTexts } from '../../ui/src/ops'
 import { mealLabel } from './plan'
-import { TEAM, LEAD, type Year } from './common'
+import { TEAM, LEAD, OPS, type Year } from './common'
 import './entry'
 import './intern-lunch'
 import './intern-holiday'
@@ -47,18 +47,18 @@ class BtToday extends Page {
   }
 }
 customElements.define('bt-heute', BtToday)
-defineOps()
+defineOps(OPS)
 FvTexts.labels = { privacy: 'Datenschutzhinweise', lunch_notice: 'Hinweis Mittagsformular', holiday_notice: 'Hinweis Ferienformular' }
 
 void startIntern(
   'Betreuung intern',
   [
-    { href: '/internal/', label: 'Heute' },
-    { href: '/internal/lunch', label: 'Mittag' },
-    { href: '/internal/holiday', label: 'Ferien' },
+    { href: '/internal/', label: 'Heute', roles: TEAM },
+    { href: '/internal/lunch', label: 'Mittag', roles: TEAM },
+    { href: '/internal/holiday', label: 'Ferien', roles: TEAM },
     { href: '/internal/outbox', label: 'Rundmail', roles: LEAD },
     { href: '/internal/texts', label: 'Texte', roles: LEAD },
-    { href: '/internal/ops', label: 'Betrieb', roles: LEAD },
+    { href: '/internal/ops', label: 'Betrieb', roles: OPS },
   ],
   [
     { path: '/internal', render: () => html`<bt-heute></bt-heute>` },
@@ -78,5 +78,5 @@ void startIntern(
     { path: '/internal/holiday/:slug/day/:datum', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .date=${p.datum}></bt-ferien-tag>` },
     ...opsRoutes(true, true),
   ],
-  TEAM,
+  [...TEAM, ...OPS],
 )

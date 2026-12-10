@@ -35,7 +35,8 @@ type Migration struct {
 type Definition struct {
 	Name          string   // binary name, e.g. fv-betreuung
 	Roles         []string // Pocket ID groups of this service ("prefix-*" allowed)
-	OpsRoles      []string // roles for the operations page, mailings and texts
+	ContentRoles  []string // roles for texts and mailings
+	OpsRoles      []string // roles for the operations pages, retention, sessions and the outbox
 	Migrations    []Migration
 	UI            fs.FS
 	Templates     map[string]outbox.Template

@@ -43,7 +43,8 @@ func TestSurveyFlow(t *testing.T) {
 	// Drafts are not public. Opening needs a deletion period.
 	env.Do("GET", "/api/v1/abfragen/sommerfest", nil, nil).Expect(t, 404)
 	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
-	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
+	ops := env.Login("betrieb", surveys.RoleOps)
+	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ops).Expect(t, 204)
 	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
 
 	pub := env.Do("GET", "/api/v1/abfragen/sommerfest", nil, nil).Expect(t, 200).JSON(t)
@@ -112,7 +113,8 @@ func TestSurveyFlow(t *testing.T) {
 	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"frist": env.Now.Add(time.Hour).Format(time.RFC3339)}, &ed).Expect(t, 200)
 	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
 	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "geschlossen"}, &ed).Expect(t, 200)
-	env.Do("POST", "/api/v1/internal/ops/retention/surveys/release", nil, &ed).Expect(t, 204)
+	ops = env.Login("betrieb", surveys.RoleOps)
+	env.Do("POST", "/api/v1/internal/ops/retention/surveys/release", nil, &ops).Expect(t, 204)
 	env.Now = now.Add(80 * 24 * time.Hour)
 	ed = env.Login("pflege", surveys.RoleEditor)
 	if err := env.S.Retention.Run(env.App); err != nil {
@@ -135,7 +137,8 @@ func TestSurveyFlow(t *testing.T) {
 func TestOpenSurveyChangeRaisesVersion(t *testing.T) {
 	env, ed, id := setup(t)
 	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"felder": fields()[:4]}, &ed).Expect(t, 200) // draft: same version
-	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
+	ops := env.Login("betrieb", surveys.RoleOps)
+	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ops).Expect(t, 204)
 	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
 	changed := fields()[:4]
 	changed[2]["beschriftung"] = "Kommen Sie am Sonntag?"

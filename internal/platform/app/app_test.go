@@ -26,7 +26,8 @@ func (fixedAudience) List(core.App) ([][2]string, error) { return [][2]string{{"
 
 func def() app.Definition {
 	return app.Definition{
-		Name: "fv-test", Roles: []string{"test-team", "test-leitung"}, OpsRoles: []string{"test-leitung"},
+		Name: "fv-test", Roles: []string{"test-team", "test-leitung", "test-betrieb"},
+		ContentRoles: []string{"test-leitung"}, OpsRoles: []string{"test-betrieb"},
 		Templates: map[string]outbox.Template{"hallo": {Subject: "Hallo {{.name}}", Body: "Text"}},
 		TextKeys:  []string{"datenschutz"},
 		Audiences: func(*app.Service) outbox.Audiences { return fixedAudience{} },
@@ -55,7 +56,8 @@ func TestRolesAndCSRF(t *testing.T) {
 	env.Do("POST", "/api/v1/internal/team", map[string]any{}, &bad).Expect(t, 403)
 
 	// Ending sessions takes effect on the next request.
-	env.Do("POST", "/api/v1/internal/ops/end-sessions", map[string]string{"person": team.PersonID}, &lead).Expect(t, 200)
+	ops := env.Login("ops", "test-betrieb")
+	env.Do("POST", "/api/v1/internal/ops/end-sessions", map[string]string{"person": team.PersonID}, &ops).Expect(t, 200)
 	env.Do("GET", "/api/v1/internal/team", nil, &team).Expect(t, 401)
 }
 
@@ -155,11 +157,12 @@ func TestTextsAndRetention(t *testing.T) {
 	}
 	env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": "frei", "inhalt": "x"}, &lead).Expect(t, 422)
 
-	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &lead).Expect(t, 409)
-	env.Do("PUT", "/api/v1/internal/ops/retention/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &lead).Expect(t, 204)
+	ops := env.Login("ops", "test-betrieb")
+	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &ops).Expect(t, 409)
+	env.Do("PUT", "/api/v1/internal/ops/retention/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &ops).Expect(t, 204)
 	env.Now = now.Add(40 * 24 * time.Hour)
-	lead = env.Login("lead", "test-leitung")
-	b := env.Do("GET", "/api/v1/internal/ops", nil, &lead).Expect(t, 200)
+	ops = env.Login("ops", "test-betrieb")
+	b := env.Do("GET", "/api/v1/internal/ops", nil, &ops).Expect(t, 200)
 	if !strings.Contains(string(b.Body), `"datenart":"audit_log"`) {
 		t.Fatal(string(b.Body))
 	}
@@ -169,12 +172,49 @@ func TestTextsAndRetention(t *testing.T) {
 	if n, _ := env.App.CountRecords("audit_log"); n == 0 {
 		t.Fatal("deleted before approval")
 	}
-	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &lead).Expect(t, 204)
+	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &ops).Expect(t, 204)
 	if err := env.S.Retention.Run(env.App); err != nil {
 		t.Fatal(err)
 	}
 	// Entries from day 0 are gone; the approval entry from today stays.
 	if n, _ := env.App.CountRecords("audit_log"); n != 1 {
 		t.Fatalf("audit entries left: %d", n)
+	}
+}
+
+// Texts and mailings belong to the content roles, the operations pages only to the ops role (D32).
+func TestContentAndOpsRolesAreSeparate(t *testing.T) {
+	env := testutil.New(t, def(), now)
+	lead := env.Login("lead", "test-leitung")
+	ops := env.Login("ops", "test-betrieb")
+	team := env.Login("team", "test-team")
+
+	for _, path := range []string{"/api/v1/internal/texts", "/api/v1/internal/mailings", "/api/v1/internal/mailings/audiences"} {
+		env.Do("GET", path, nil, &lead).Expect(t, 200)
+		env.Do("GET", path, nil, &ops).Expect(t, 403)
+		env.Do("GET", path, nil, &team).Expect(t, 403)
+	}
+	env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": "datenschutz", "inhalt": "v1"}, &ops).Expect(t, 403)
+
+	for _, path := range []string{"/api/v1/internal/ops", "/api/v1/internal/outbox/failed", "/api/v1/internal/ops/log"} {
+		env.Do("GET", path, nil, &ops).Expect(t, 200)
+		env.Do("GET", path, nil, &lead).Expect(t, 403)
+		env.Do("GET", path, nil, &team).Expect(t, 403)
+	}
+	env.Do("PUT", "/api/v1/internal/ops/retention/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &lead).Expect(t, 403)
+	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &lead).Expect(t, 403)
+	env.Do("POST", "/api/v1/internal/ops/end-sessions", map[string]string{"person": team.PersonID}, &lead).Expect(t, 403)
+	env.Do("POST", "/api/v1/internal/outbox/x/retry", nil, &lead).Expect(t, 403)
+	env.Do("PUT", "/api/v1/internal/ops/retention/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &ops).Expect(t, 204)
+
+	// The history of one object stays readable for every role, the full log does not.
+	for _, s := range []*testutil.Session{&lead, &team} {
+		env.Do("GET", "/api/v1/internal/ops/log?objekt_art=retention&objekt_id=audit_log", nil, s).Expect(t, 200)
+		env.Do("GET", "/api/v1/internal/ops/log?objekt_art=retention", nil, s).Expect(t, 403)
+		env.Do("GET", "/api/v1/internal/ops/log?objekt_id=audit_log", nil, s).Expect(t, 403)
+	}
+	got := env.Do("GET", "/api/v1/internal/ops/log?objekt_art=retention&objekt_id=audit_log", nil, &team).Expect(t, 200).List(t)
+	if len(got) != 1 {
+		t.Fatalf("history %v", got)
 	}
 }
