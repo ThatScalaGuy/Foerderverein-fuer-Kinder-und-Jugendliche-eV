@@ -5,6 +5,7 @@ import { api, hasRole } from './api'
 import { Page, stamp } from './page'
 import { instant, fromLocalInput } from './format'
 import { navigate, alias } from './router'
+import { confirmDialog } from './feedback'
 import type { Column, FvDialog } from './elements'
 
 interface Retention {
@@ -91,7 +92,7 @@ export class FvOperations extends Page {
         key: 'aktion', label: '', sort: false,
         render: (r) => html`<button type="button" @click=${() => this.openEdit(r)}>Frist ändern</button>
           ${!r.freigegeben && r.tage != null
-            ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/ops/retention/${r.datenart}/release`), 'Löschlauf freigegeben.')}>Löschlauf freigeben</button>`
+            ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Löschlauf freigeben?', text: `Löschlauf für ‚${r.datenart}‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: ${r.faellig}.`, confirm: 'Löschlauf freigeben', danger: true })) && this.act(() => api.post(`/internal/ops/retention/${r.datenart}/release`), 'Löschlauf freigegeben.')}>Löschlauf freigeben</button>`
             : nothing}`,
       },
     ]
@@ -133,7 +134,7 @@ export class FvOperations extends Page {
             { key: 'name', label: 'Person' },
             { key: 'anzahl', label: 'Sitzungen' },
             { key: 'zuletzt_genutzt', label: 'Zuletzt', value: (s: Ops['sitzungen'][0]) => instant(s.zuletzt_genutzt) },
-            { key: 'x', label: '', sort: false, render: (s: Ops['sitzungen'][0]) => html`<button type="button" @click=${() => this.act(() => api.post('/internal/ops/end-sessions', { person: s.person }), 'Sitzungen beendet.')}>Sitzungen beenden</button>` },
+            { key: 'x', label: '', sort: false, render: (s: Ops['sitzungen'][0]) => html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Sitzungen beenden?', text: `Alle Sitzungen von ${s.name} beenden? Die Person wird sofort abgemeldet und verliert nicht gespeicherte Eingaben.`, confirm: 'Sitzungen beenden', danger: true })) && this.act(() => api.post('/internal/ops/end-sessions', { person: s.person }), 'Sitzungen beendet.')}>Sitzungen beenden</button>` },
           ] as Column<Ops['sitzungen'][0]>[]}
           .rows=${d.sitzungen}
         ></fv-tabelle>

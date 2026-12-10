@@ -30,7 +30,7 @@ test('survey: answers are sent with the version and field errors are shown', asy
   await expect(page.getByText('Bitte bestätigen Sie die Datenschutzhinweise.')).toBeVisible()
   await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
   await page.getByRole('button', { name: 'Absenden' }).click()
-  await expect(page.getByText('Bitte ausfüllen.')).toBeVisible()
+  await expect(page.getByText('Bitte ausfüllen.', { exact: true })).toBeVisible()
   const key = (sent as unknown as { vorgang: string }).vorgang
   await page.getByLabel('ja', { exact: true }).check()
   await noSideScroll(page)

@@ -3,7 +3,9 @@
 import { html, render, nothing, type TemplateResult } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { ApiError, loadMe, currentMe, hasRole, signOut } from './api'
-import { LightElement, fieldText } from './elements'
+import { LightElement } from './elements'
+import { fieldLabel, fieldMessage, isTechnical, pageMessage, type MessageContext } from './errors'
+import { toast } from './feedback'
 import { resolve, onRoute, trackHeading, type Route } from './router'
 
 export function asError(e: unknown): ApiError {
@@ -12,7 +14,8 @@ export function asError(e: unknown): ApiError {
 
 /** onlyFieldErrors is true when the error is a validation error that the fields show themselves. */
 export function onlyFieldErrors(e: ApiError): boolean {
-  return e.code === 'validierung' && Object.keys(e.fields).length > 0
+  const f = Object.entries(e.fields)
+  return e.code === 'validierung' && f.length > 0 && f.every(([k, v]) => !isTechnical(k, v))
 }
 
 /** stepOf finds the form step that holds the first field with an error. An empty prefix matches everything. */
@@ -24,9 +27,12 @@ export function stepOf(fields: Record<string, string>, order: [string, number][]
 export abstract class Page extends LightElement {
   loading = true
   error: ApiError | null = null
-  notice = ''
   actionError: ApiError | null = null
   busy = false
+  /** fieldOverrides change a field text for this page, e.g. "tage.ungueltig" means something else in settings. */
+  fieldOverrides: Record<string, string> = {}
+  /** placed holds the error box that act() put above the button that started the action. */
+  private placed: HTMLElement | null = null
 
   connectedCallback() {
     super.connectedCallback()
@@ -49,19 +55,23 @@ export abstract class Page extends LightElement {
     }
   }
 
-  /** act runs a change, shows its result and reloads the page data on success. */
+  /** act runs a change. Success shows a note at the bottom of the screen and reloads the page data.
+   * An error stands above the button that started the action and gets the focus. */
   async act(fn: () => Promise<unknown>, success = '', reload = true): Promise<boolean> {
+    const active = document.activeElement
+    const trigger = active instanceof HTMLElement && active !== this && this.contains(active) ? active : null
     this.busy = true
     this.actionError = null
-    this.notice = ''
+    this.clearPlaced()
     this.requestUpdate()
     try {
       await fn()
-      this.notice = success
+      toast(success)
       if (reload) await this.reload()
       return true
     } catch (e) {
       this.actionError = asError(e)
+      if (trigger?.isConnected) this.place(trigger)
       return false
     } finally {
       this.busy = false
@@ -69,19 +79,51 @@ export abstract class Page extends LightElement {
     }
   }
 
-  /** field returns the error text of one field from the last failed action. */
-  fe(name: string): string {
-    return fieldText(this.actionError?.fields[name])
+  private clearPlaced() {
+    this.placed?.remove()
+    this.placed = null
   }
 
+  private place(trigger: HTMLElement) {
+    const anchor = trigger.closest('.buttons') ?? trigger.closest('form')?.querySelector('.buttons') ?? trigger
+    const box = document.createElement('div')
+    box.className = 'action-error'
+    anchor.before(box)
+    render(html`<fv-meldung kind="fehler" tabindex="-1">${errorContent(this.actionError!, this.messageContext(), this.fieldOverrides)}</fv-meldung>`, box)
+    this.placed = box
+    box.querySelector<HTMLElement>('fv-meldung')?.focus()
+  }
+
+  /** messageContext names what a request key protects, for the text after a network error. */
+  messageContext(): MessageContext {
+    return {}
+  }
+
+  /** fe returns the error text of one field from the last failed action. */
+  fe(name: string): string {
+    return fieldMessage(name, this.actionError?.fields[name], this.fieldOverrides)
+  }
+
+  /** messages shows an action error at the top when no button started the action. */
   messages(): TemplateResult {
-    return html`${this.notice ? html`<fv-meldung kind="erfolg">${this.notice}</fv-meldung>` : nothing}
-    ${this.actionError ? html`<fv-meldung kind="fehler">${this.actionError.message}${fieldList(this.actionError)}</fv-meldung>` : nothing}`
+    return html`${this.actionError && !this.placed ? html`<fv-meldung kind="fehler">${errorContent(this.actionError, this.messageContext(), this.fieldOverrides)}</fv-meldung>` : nothing}`
+  }
+
+  /** loadError replaces the content when loading failed. The frame stays usable. */
+  loadError(): TemplateResult {
+    const e = this.error!
+    const parts = location.pathname.split('/').filter(Boolean)
+    const parent = parts.length >= 2 ? '/' + parts.slice(0, -1).join('/') : ''
+    return html`<h1>Seite nicht geladen</h1>
+      <fv-meldung kind="fehler"><p>${pageMessage(e)}</p>
+        <p class="buttons"><button type="button" class="primary" @click=${() => this.reload()}>Erneut versuchen</button>
+          ${parent ? html`<a class="button" href=${parent}>Zurück zur Liste</a>` : nothing}</p>
+        <p class="error-code">Fehlercode: ${e.code}</p></fv-meldung>`
   }
 
   render() {
     if (this.loading && !this.hasData()) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
+    if (this.error) return this.loadError()
     return html`${this.messages()}${this.view()}`
   }
 
@@ -93,10 +135,12 @@ export abstract class Page extends LightElement {
   abstract view(): TemplateResult<1>
 }
 
-function fieldList(e: ApiError) {
-  const entries = Object.entries(e.fields)
-  if (entries.length === 0) return nothing
-  return html`<ul>${entries.map(([k, v]) => html`<li>${k}: ${fieldText(v)}</li>`)}</ul>`
+/** errorContent is the page message and the list of fields by their labels. */
+export function errorContent(e: ApiError, ctx: MessageContext = {}, overrides: Record<string, string> = {}): TemplateResult {
+  const entries = Object.entries(e.fields).filter(([k, v]) => !isTechnical(k, v))
+  return html`${pageMessage(e, ctx)}${entries.length
+    ? html`<ul>${entries.map(([k, v]) => html`<li>${fieldLabel(k)}: ${fieldMessage(k, v, overrides)}</li>`)}</ul>`
+    : nothing}`
 }
 
 /** stamp is the creation line every list and print view shows. */

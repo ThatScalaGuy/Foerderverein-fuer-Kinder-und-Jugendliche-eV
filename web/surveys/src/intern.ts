@@ -5,6 +5,7 @@ import { Page, startIntern, stamp } from '../../ui/src/page'
 import { navigate } from '../../ui/src/router'
 import { instant, localInput, fromLocalInput } from '../../ui/src/format'
 import { defineOps, opsRoutes } from '../../ui/src/ops'
+import { confirmDialog } from '../../ui/src/feedback'
 import type { Field } from './public'
 
 const EDITOR = 'abfragen-pflege'
@@ -100,8 +101,8 @@ class AbEditor extends Page {
           ${s.status !== 'entwurf' ? html`<p>Link zum Verschicken: <code>${s.link}</code></p>` : nothing}
           <p class="buttons">
             ${s.status !== 'offen' ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'offen' }), 'Geöffnet.')}>Öffnen</button>` : nothing}
-            ${s.status === 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.') && this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
-            ${s.status !== 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.') && this.act(async () => { await api.del(`/internal/surveys/${s.id}`); navigate('/internal/') }, '', false)}>Löschen</button>` : nothing}
+            ${s.status === 'offen' ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Umfrage beenden?', text: 'Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.', confirm: 'Umfrage beenden', danger: true })) && this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
+            ${s.status !== 'offen' ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Umfrage löschen?', text: 'Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.', confirm: 'Umfrage löschen', danger: true })) && this.act(async () => { await api.del(`/internal/surveys/${s.id}`); navigate('/internal/') }, '', false)}>Löschen</button>` : nothing}
           </p>`
         : nothing}
       ${closed

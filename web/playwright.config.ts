@@ -13,7 +13,10 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   reporter: process.env.CI ? 'github' : 'list',
-  projects: apps.flatMap((a) => [
+  projects: [
+    // Plain functions without a browser, e.g. the error texts.
+    { name: 'ui', testMatch: 'ui.spec.ts' },
+    ...apps.flatMap((a) => [
     {
       name: a.name,
       testMatch: `${a.name}.spec.ts`,
@@ -24,7 +27,8 @@ export default defineConfig({
       testMatch: `${a.name}.intern.spec.ts`,
       use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${a.port}` },
     },
-  ]),
+    ]),
+  ],
   webServer: apps.map((a) => ({
     command: `npx vite --port ${a.port} --strictPort --host 127.0.0.1`,
     cwd: a.name,

@@ -39,11 +39,11 @@ export class BtWeekPlan extends LightElement {
         const mealDay = this.mealDays.includes(wd)
         return html`<fieldset>
           <legend>${name}</legend>
-          <fv-auswahl label="Betreuung bis" .value=${d?.ende ?? ''} .error=${fieldText(this.errors[`wochenplan.${wd}.ende`])}
+          <fv-auswahl label="Betreuung bis" .value=${d?.ende ?? ''} .error=${fieldText(this.errors[`wochenplan.${wd}.ende`], `wochenplan.${wd}.ende`)}
             .options=${[{ value: '', label: 'keine Betreuung' }, ...times.map((t) => ({ value: t, label: `${t} Uhr` }))]}
             @change=${(e: Event) => this.set(wd, (e.target as HTMLSelectElement).value, d?.essen ?? '')}></fv-auswahl>
           ${d && mealDay
-            ? html`<fv-auswahl label="Essen" required .value=${d.essen} .error=${fieldText(this.errors[`wochenplan.${wd}.essen`])}
+            ? html`<fv-auswahl label="Essen" required .value=${d.essen} .error=${fieldText(this.errors[`wochenplan.${wd}.essen`], `wochenplan.${wd}.essen`)}
                 .options=${[{ value: '', label: 'Bitte wählen' }, ...meals.map(([v, l]) => ({ value: v, label: l }))]}
                 @change=${(e: Event) => this.set(wd, d.ende, (e.target as HTMLSelectElement).value)}></fv-auswahl>`
             : d
@@ -106,7 +106,7 @@ export class BtDayChoice extends LightElement {
             : nothing}
         </div>`
       })}
-      ${this.errors['tage'] ? html`<p class="error-text">${fieldText(this.errors['tage'])}</p>` : nothing}
+      ${this.errors['tage'] ? html`<p class="error-text">${fieldText(this.errors['tage'], 'tage')}</p>` : nothing}
     </fieldset>`
   }
 }

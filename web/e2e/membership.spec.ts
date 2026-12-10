@@ -58,7 +58,7 @@ test('server field errors lead back to the step with the field', async ({ page }
   await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
   await page.getByRole('button', { name: 'Antrag verbindlich senden' }).click()
   await expect(page.getByLabel('PLZ')).toBeVisible()
-  await expect(page.getByText('Bitte prüfen Sie die Eingabe.').first()).toBeVisible()
+  await expect(page.getByText('Die PLZ hat 5 Ziffern.')).toBeVisible()
   // The field shows the error; no second box repeats the server message.
   await expect(page.getByText('Bitte prüfen.')).toHaveCount(0)
 })

@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi } from './mock'
+import { mockApi, loadErrorRetry } from './mock'
 
 const editor = { sub: 'e1', name: 'Eva', email: 'eva@example.org', rollen: ['abfragen-pflege'], csrf: 'tok' }
 
@@ -33,4 +33,8 @@ test('survey evaluation shows counts per version', async ({ page }) => {
   await page.goto('/internal/surveys/s1/evaluation')
   await expect(page.getByRole('heading', { name: 'Fassung 1: 2 Antworten' })).toBeVisible()
   await expect(page.getByText('Samstag: 1')).toBeVisible()
+})
+
+test('a load error can be retried with one click', async ({ page }) => {
+  await loadErrorRetry(page, { 'GET /internal/me': editor, 'GET /internal/surveys': [] }, 'GET /internal/surveys', '/internal/', 'Umfragen')
 })

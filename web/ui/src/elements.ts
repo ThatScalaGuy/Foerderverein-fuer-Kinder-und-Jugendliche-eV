@@ -2,6 +2,7 @@
 // global styles work as plain HTML. Layout and dialog use shadow DOM with slots.
 
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit'
+import { fieldMessage } from './errors'
 
 export class LightElement extends LitElement {
   createRenderRoot() {
@@ -150,12 +151,13 @@ export interface Option {
 
 /** fv-auswahl: labelled select. Listen to the native "change" event. */
 export class FvSelect extends LightElement {
-  static properties = { label: {}, name: {}, value: {}, options: { attribute: false }, error: {}, required: { type: Boolean } }
+  static properties = { label: {}, name: {}, value: {}, options: { attribute: false }, error: {}, hint: {}, required: { type: Boolean } }
   declare label: string
   declare name: string
   declare value: string
   declare options: Option[]
   declare error: string
+  declare hint: string
   declare required: boolean
   private uid = nextId()
   constructor() {
@@ -163,15 +165,17 @@ export class FvSelect extends LightElement {
     this.value = ''
     this.options = []
     this.error = ''
+    this.hint = ''
     this.required = false
   }
   render() {
+    const desc = `${this.uid}-d`
     return html`<div class="field ${this.error ? 'has-error' : ''}">
       <label for=${this.uid}>${this.label}${this.required ? html`<span aria-hidden="true"> *</span>` : nothing}</label>
-      <select id=${this.uid} name=${this.name} ?required=${this.required} aria-invalid=${this.error ? 'true' : 'false'}>
+      <select id=${this.uid} name=${this.name} ?required=${this.required} aria-invalid=${this.error ? 'true' : 'false'} aria-describedby=${desc}>
         ${this.options.map((o) => html`<option value=${o.value} ?selected=${o.value === this.value} ?disabled=${!!o.disabled}>${o.label}</option>`)}
       </select>
-      <p class="error-text">${this.error}</p>
+      <p id=${desc} class=${this.error ? 'error-text' : 'hint'}>${this.error || this.hint}</p>
     </div>`
   }
 }
@@ -305,7 +309,8 @@ export class FvDialog extends LitElement {
     this.renderRoot.querySelector('dialog')?.close()
   }
   render() {
-    return html`<dialog aria-label=${this.heading}><h2>${this.heading}</h2><slot></slot></dialog>`
+    // The native close event does not leave the shadow root; hosts listen to "close" on fv-dialog.
+    return html`<dialog aria-labelledby="title" @close=${() => this.dispatchEvent(new Event('close'))}><h2 id="title">${this.heading}</h2><slot></slot></dialog>`
   }
 }
 
@@ -318,26 +323,7 @@ export function define() {
 }
 define()
 
-const codes: Record<string, string> = {
-  pflicht: 'Bitte ausfüllen.',
-  ungueltig: 'Bitte prüfen Sie die Eingabe.',
-  zu_lang: 'Die Eingabe ist zu lang.',
-  pruefziffer: 'Die IBAN ist nicht gültig. Bitte prüfen Sie die Ziffern.',
-  ausserhalb: 'Das Datum liegt außerhalb des Zeitraums.',
-  vergangenheit: 'Das Datum liegt in der Vergangenheit.',
-  vor_beginn: 'Das Datum liegt vor dem Beginn.',
-  kein_essenstag: 'An diesem Tag gibt es kein Essen.',
-  ohne_betreuung: 'Essen nur an Tagen mit Betreuung.',
-  vergeben: 'Dieser Wert ist schon vergeben.',
-  unbekannt: 'Nicht gefunden.',
-  typ_nicht_erlaubt: 'Dieser Dateityp ist nicht erlaubt.',
-  leer: 'Die Datei ist leer.',
-  zu_viele: 'Zu viele Einträge.',
-  nur_erziehungsberechtigte: 'Nur für Erziehungsberechtigte.',
-  vor_eingang: 'Das Datum liegt vor dem Eingang.',
-}
-
-/** fieldText turns an error code of the API into a short German sentence. */
-export function fieldText(code: string | undefined): string {
-  return code ? (codes[code] ?? 'Bitte prüfen Sie die Eingabe.') : ''
+/** fieldText turns an error code of the API into a short German sentence. path is the field key, e.g. "kontakte.0.email". */
+export function fieldText(code: string | undefined, path = ''): string {
+  return fieldMessage(path, code)
 }

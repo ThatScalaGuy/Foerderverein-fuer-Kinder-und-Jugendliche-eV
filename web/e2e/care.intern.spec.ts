@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, me } from './mock'
+import { mockApi, me, loadErrorRetry } from './mock'
 
 const lead = { sub: 'l1', name: 'Lea', email: 'lea@example.org', rollen: ['betreuung-leitung'], csrf: 'tok' }
 const holiday = {
@@ -64,3 +64,7 @@ for (const [who, rollen, seen, hidden] of [
     await expect(nav.getByRole('list', { name: 'Betrieb' })).toHaveCount(hidden.includes('Status') ? 0 : 1)
   })
 }
+
+test('a load error can be retried with one click', async ({ page }) => {
+  await loadErrorRetry(page, { 'GET /internal/me': lead, 'GET /internal/today': today }, 'GET /internal/today', '/internal/', 'Heute')
+})

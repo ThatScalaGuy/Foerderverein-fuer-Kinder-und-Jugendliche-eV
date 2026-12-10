@@ -6,6 +6,7 @@ import { Page, stamp } from '../../ui/src/page'
 import { day, instant, today, weekdays, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
+import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { planSummary, mealLabel, type Plan } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
@@ -221,7 +222,7 @@ export class BtRegistration extends Page {
       ${entrySummary(r)}
       ${writable && r.status === 'eingegangen' && isLead()
         ? html`<p class="buttons"><button class="primary" @click=${() => this.act(() => api.post(`/internal/lunch/registrations/${r.id}/accept`), 'Übernommen. Die Familie erhält eine Mail.')}>Übernehmen</button>
-            <button @click=${() => this.act(() => api.post(`/internal/lunch/registrations/${r.id}/reject`), 'Abgelehnt.')}>Ablehnen</button></p>`
+            <button @click=${async () => (await confirmDialog({ title: 'Anmeldung ablehnen?', text: `Anmeldung von ${r.kind.vorname} ${r.kind.nachname} ablehnen? Die Familie erhält eine Mail.`, confirm: 'Anmeldung ablehnen', danger: true })) && this.act(() => api.post(`/internal/lunch/registrations/${r.id}/reject`), 'Abgelehnt. Die Familie erhält eine Mail.')}>Ablehnen</button></p>`
         : nothing}
       <h2>Wochenpläne</h2>
       ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}`)}

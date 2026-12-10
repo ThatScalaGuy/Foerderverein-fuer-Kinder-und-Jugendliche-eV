@@ -61,7 +61,7 @@ export class BtContacts extends LightElement {
     this.section = 'kind'
   }
   private err(k: string) {
-    return fieldText(this.errors[k])
+    return fieldText(this.errors[k], k)
   }
   render() {
     const d = this.data

@@ -82,6 +82,15 @@ fv-meldung { display: block; border-left: 5px solid var(--fv-primary); backgroun
 fv-meldung[kind="fehler"] { border-color: var(--fv-error); background: #fbecec; }
 fv-meldung[kind="erfolg"] { border-color: var(--fv-ok); background: #edf6ee; }
 fv-meldung ul { margin: 0.5rem 0 0; }
+fv-meldung p { margin: 0 0 0.5rem; }
+fv-meldung p:last-child { margin-bottom: 0; }
+fv-meldung:focus { outline: 3px solid var(--fv-accent); outline-offset: 2px; }
+fv-meldung .buttons { margin: 0.75rem 0; }
+.error-code { font-size: var(--fv-text-small); color: var(--fv-muted); }
+.action-error { margin: 1rem 0 0; }
+fv-hinweise { position: fixed; z-index: 20; left: 50%; bottom: 1rem; transform: translateX(-50%); width: min(32rem, calc(100vw - 2rem)); display: grid; gap: 0.5rem; pointer-events: none; }
+fv-hinweise .toast { margin: 0; padding: 0.75rem 1rem; border-radius: var(--fv-radius); background: var(--fv-text); color: #fff; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); border-left: 5px solid #7fc287; }
+@media print { fv-hinweise { display: none; } }
 
 .steps { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; padding: 0; margin: 0 0 1.25rem; counter-reset: s; font-size: 0.9rem; }
 .steps li { counter-increment: s; color: #5d676d; }

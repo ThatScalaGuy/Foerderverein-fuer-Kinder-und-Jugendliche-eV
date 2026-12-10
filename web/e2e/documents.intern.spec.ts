@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, noSideScroll } from './mock'
+import { mockApi, noSideScroll, loadErrorRetry } from './mock'
 
 const me = { sub: 'u1', name: 'Anna', email: 'anna@example.org', rollen: ['gruppe-vorstand'], csrf: 'tok' }
 const folder = { id: 'f1', name: 'Protokolle', pfad: 'Vorstand/Protokolle', eltern: 'f0', recht: 'schreiben' }
@@ -47,4 +47,9 @@ test('signed-out visitors are sent to the login', async ({ page }) => {
   await page.route('**/auth/login**', (r) => r.fulfill({ status: 200, body: 'login' }))
   await page.goto('/internal/folders/f1')
   await expect(page).toHaveURL(/\/auth\/login\?ziel=%2Finternal%2Ffolders%2Ff1/)
+})
+
+test('a load error can be retried with one click', async ({ page }) => {
+  const folders = { 'GET /internal/me': me, 'GET /internal/folders/f1': { ordner: folder, pfad_teile: [], unterordner: [], dokumente: [doc] }, 'GET /internal/shares': [] }
+  await loadErrorRetry(page, folders, 'GET /internal/folders/f1', '/internal/folders/f1', 'Protokolle')
 })

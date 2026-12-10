@@ -2,6 +2,7 @@ import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey } from '../../ui/src/api'
 import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
+import { pageMessage } from '../../ui/src/errors'
 import { day, today } from '../../ui/src/format'
 import { emptyPerson, personMissing, relativesMissing, bankMissing, roleLabel, masked, val, type Person, type Relative, type Bank } from './forms'
 
@@ -23,6 +24,8 @@ abstract class Form extends Page {
   consent = false
   errors: Record<string, string> = {}
   sending = false
+  /** word names what the request key protects, for the text after a network error. */
+  word = 'Der Antrag'
   go(step: number) {
     this.step = step
     this.requestUpdate()
@@ -64,11 +67,11 @@ abstract class Form extends Page {
   }
   errorBox(done: number) {
     if (!this.actionError || this.step >= done || onlyFieldErrors(this.actionError)) return nothing
-    return html`<fv-meldung kind="fehler">${this.actionError.message}${this.actionError.code === 'stoerung' ? ' Sie können erneut senden: Der Antrag wird nicht doppelt angelegt.' : ''}</fv-meldung>`
+    return html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: this.word })}</fv-meldung>`
   }
   render() {
     if (this.loading && !this.hasData()) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
+    if (this.error) return this.loadError()
     return this.view()
   }
 }
@@ -141,6 +144,7 @@ class MvCancellation extends Form {
   texts: { datenschutz: Text; hinweis: Text } | null = null
   f = { vorname: '', nachname: '', anschrift: '', email: '', mitgliedsnummer: '', ende_wunsch: '' }
   steps = ['Angaben', 'Prüfen', 'Eingang']
+  word = 'Die Kündigung'
   async load() {
     this.texts = await api.get('/formulare/kuendigung')
   }

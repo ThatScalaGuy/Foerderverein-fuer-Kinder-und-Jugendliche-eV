@@ -6,6 +6,7 @@ import { Page, stamp } from '../../ui/src/page'
 import { instant, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
 import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
+import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import type { Day } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Holiday, type DayInfo } from './common'
@@ -53,6 +54,7 @@ interface DaySpec {
 }
 
 export class BtPeriod extends Page {
+  fieldOverrides = { 'tage.ungueltig': 'Bitte prüfen Sie die Tage: jedes Datum nur einmal, Plätze von 0 bis 1000.' }
   static properties = { slug: {} }
   declare slug: string
   p: Holiday | null = null
@@ -222,7 +224,7 @@ export class BtBookings extends Page {
         ${isLead()
           ? html`<a class="button" download href=${`/api/v1/internal/holiday/export/bookings.xlsx${query({ zeitraum: this.slug, ...this.filter })}`}>Export (.xlsx)</a>
               <button type="button" class="danger" ?disabled=${this.marked.size === 0 || this.busy}
-                @click=${() => confirm(`${this.marked.size} Buchungen vollständig stornieren?`) && this.act(async () => {
+                @click=${async () => (await confirmDialog({ title: 'Buchungen stornieren?', text: `${this.marked.size} Buchungen vollständig stornieren? Alle Tage werden frei, jede Familie erhält eine Mail.`, confirm: 'Buchungen stornieren', danger: true })) && this.act(async () => {
                   await api.post('/internal/holiday/bulk-cancel', { buchungen: [...this.marked] })
                   this.marked.clear()
                 }, 'Markierte Buchungen storniert.')}>Markierte stornieren</button>`
@@ -265,7 +267,7 @@ export class BtBooking extends Page {
       <div class="table-frame"><table><thead><tr><th>Tag</th><th>Ende</th><th>Status</th><th class="no-print"></th></tr></thead><tbody>
         ${b.plaetze.map((x) => html`<tr><td>${weekdayDay(x.datum)}</td><td>${x.ende}</td><td>${placeStatus[x.status] ?? x.status}</td><td class="no-print">
           ${writable && x.status !== 'storniert'
-            ? html`<button type="button" @click=${() => confirm(`${weekdayDay(x.datum)} stornieren?`) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
+            ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Tag stornieren?', text: `${weekdayDay(x.datum)} stornieren? Der Platz wird frei, die Familie erhält eine Mail.`, confirm: 'Tag stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
             : nothing}
           ${writable && x.status === 'warteliste'
             ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken</button>`

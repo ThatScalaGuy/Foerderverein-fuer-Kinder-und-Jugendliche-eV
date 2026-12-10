@@ -5,6 +5,7 @@ import { Page, startIntern, asError } from '../../ui/src/page'
 import { instant, bytes } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
 import { defineOps, opsRoutes } from '../../ui/src/ops'
+import { confirmDialog } from '../../ui/src/feedback'
 import { LightElement, fieldText, type Column } from '../../ui/src/elements'
 
 const ADMIN = 'dokumente-verwaltung'
@@ -57,7 +58,7 @@ function checkFile(f: File | undefined): string {
 
 const fileError = (code: string | undefined) =>
   ({ typ_nicht_erlaubt: 'Dieser Dateityp ist nicht erlaubt.', name_ungueltig: 'Der Dateiname ist ungültig.', leer: 'Die Datei ist leer.', zu_gross: 'Die Datei ist zu groß.' })[code ?? ''] ??
-  fieldText(code)
+  fieldText(code, 'datei')
 
 const docColumns: Column<Doc>[] = [
   { key: 'titel', label: 'Titel', render: (d) => html`<a href=${`/internal/documents/${d.id}`}>${d.titel}</a>`, value: (d) => d.titel },
@@ -153,7 +154,7 @@ class DkFolder extends Page {
               <fv-feld label="Name" required .value=${this.rename} .error=${this.fe('name')} @input=${(e: Event) => (this.rename = val(e))}></fv-feld>
               <p class="buttons"><button ?disabled=${this.busy}>Umbenennen</button></p>
             </form>
-            <p><button class="danger" ?disabled=${this.busy} @click=${() => confirm(`Ordner „${f.name}“ löschen? Das geht nur, wenn er leer ist.`) && this.deleteFolder()}>Ordner löschen</button></p>
+            <p><button class="danger" ?disabled=${this.busy} @click=${async () => (await confirmDialog({ title: 'Ordner löschen?', text: `Ordner „${f.name}“ löschen? Das geht nur, wenn er leer ist.`, confirm: 'Ordner löschen', danger: true })) && this.deleteFolder()}>Ordner löschen</button></p>
           </details>
           <dk-freigaben target="ordner" .ident=${f.id}></dk-freigaben>`
         : nothing}
@@ -195,7 +196,7 @@ class DkUpload extends LightElement {
         </label>
         ${isVersion
           ? html`<fv-feld label="Kommentar (freiwillig)" .value=${this.comment} @input=${(e: Event) => (this.comment = val(e))}></fv-feld>`
-          : html`<fv-feld label="Titel" required .value=${this.title} .error=${fieldText(this.fields['titel'])} @input=${(e: Event) => (this.title = val(e))}></fv-feld>
+          : html`<fv-feld label="Titel" required .value=${this.title} .error=${fieldText(this.fields['titel'], 'titel')} @input=${(e: Event) => (this.title = val(e))}></fv-feld>
               <fv-feld label="Schlagworte (freiwillig)" .value=${this.tags} @input=${(e: Event) => (this.tags = val(e))}></fv-feld>`}
         <p class="buttons"><button class="primary" ?disabled=${this.busy}>${this.busy ? 'Wird hochgeladen …' : 'Hochladen'}</button></p>
       </form></details>`
@@ -265,7 +266,7 @@ class DkDocument extends Page {
         ${d.versionen.map((v) => html`<tr><td>${v.nummer}${v.nummer === d.aktuelle_version ? ' (aktuell)' : ''}</td><td>${v.dateiname} (${bytes(v.groesse)})</td><td>${v.hochgeladen_von}</td><td>${instant(v.hochgeladen_am)}</td><td>${v.kommentar}</td>
           <td class="no-print"><a download href=${href(v.nummer)}>Laden</a>
             ${write && v.nummer !== d.aktuelle_version && !d.geloescht_am
-              ? html` · <button type="button" @click=${() => confirm(`Version ${v.nummer} als neue aktuelle Version übernehmen?`) && this.act(() => api.post(`/internal/documents/${d.id}/versions/${v.nummer}/current`), 'Wiederhergestellt als neue Version.')}>Wiederherstellen</button>`
+              ? html` · <button type="button" @click=${async () => (await confirmDialog({ title: 'Version wiederherstellen?', text: `Version ${v.nummer} als neue aktuelle Version übernehmen?`, confirm: 'Version wiederherstellen' })) && this.act(() => api.post(`/internal/documents/${d.id}/versions/${v.nummer}/current`), 'Wiederhergestellt als neue Version.')}>Wiederherstellen</button>`
               : nothing}</td></tr>`)}
       </tbody></table></div>
       ${write
@@ -278,7 +279,7 @@ class DkDocument extends Page {
                 <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
               </form></details>
             <dk-freigaben target="dokument" .ident=${d.id}></dk-freigaben>
-            <p class="buttons no-print"><button class="danger" ?disabled=${this.busy} @click=${() => confirm('In den Papierkorb legen?') && this.trash()}>In den Papierkorb</button></p>`
+            <p class="buttons no-print"><button class="danger" ?disabled=${this.busy} @click=${async () => (await confirmDialog({ title: 'In den Papierkorb legen?', text: `„${d.titel}“ in den Papierkorb legen? Von dort lässt es sich wiederherstellen, bis die Frist abläuft.`, confirm: 'In den Papierkorb legen', danger: true })) && this.trash()}>In den Papierkorb</button></p>`
         : nothing}`
   }
   private async trash() {
@@ -383,7 +384,7 @@ class DkAdmin extends Page {
         { key: 'empfaenger', label: 'Empfänger', value: (x: AdminShare) => `${x.name ?? x.empfaenger} (${x.art})` },
         { key: 'ziel', label: 'Ordner oder Dokument', render: (x: AdminShare) => html`<a href=${x.ordner ? `/internal/folders/${x.ordner}` : `/internal/documents/${x.dokument}`}>${x.ziel ?? ''}</a>` },
         { key: 'recht', label: 'Recht' },
-        { key: 'x', label: '', sort: false, render: (x: AdminShare) => html`<button type="button" class="danger" @click=${() => confirm('Freigabe entziehen?') && this.act(() => api.del(`/internal/shares/${x.id}`), 'Freigabe entzogen.')}>Entziehen</button>` },
+        { key: 'x', label: '', sort: false, render: (x: AdminShare) => html`<button type="button" class="danger" @click=${async () => (await confirmDialog({ title: 'Freigabe entziehen?', text: `${x.name ?? x.empfaenger} verliert den Zugriff auf „${x.ziel ?? ''}“.`, confirm: 'Freigabe entziehen', danger: true })) && this.act(() => api.del(`/internal/shares/${x.id}`), 'Freigabe entzogen.')}>Entziehen</button>` },
       ] as Column<AdminShare>[]} .rows=${this.rows}></fv-tabelle>`
   }
 }

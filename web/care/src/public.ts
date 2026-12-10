@@ -2,6 +2,7 @@ import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
+import { pageMessage } from '../../ui/src/errors'
 import { day, instant, weekdayDay } from '../../ui/src/format'
 import { emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
 import { planSummary, type Plan, type Day } from './plan'
@@ -200,12 +201,12 @@ class BtLunchForm extends Form {
     }
     return html`<h1>${y.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) ? html`<fv-meldung kind="fehler">${this.actionError.message}</fv-meldung>` : nothing}
+      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) ? html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: 'Die Anmeldung' })}</fv-meldung>` : nothing}
       ${body}`
   }
   render() {
     if (this.loading && !this.year) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
+    if (this.error) return this.loadError()
     return this.view()
   }
 }
@@ -331,13 +332,13 @@ class BtHolidayForm extends Form {
     return html`<h1>${p.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
       ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) && this.actionError.code !== 'ausgebucht'
-        ? html`<fv-meldung kind="fehler">${this.actionError.message} ${this.actionError.code === 'stoerung' ? 'Sie können erneut senden: Die Buchung wird nicht doppelt angelegt.' : ''}</fv-meldung>`
+        ? html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: 'Die Buchung' })}</fv-meldung>`
         : nothing}
       ${body}`
   }
   render() {
     if (this.loading && !this.period) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return html`<fv-meldung kind="fehler">${this.error.message}</fv-meldung>`
+    if (this.error) return this.loadError()
     return this.view()
   }
 }

@@ -5,6 +5,7 @@ import { Page, startIntern, stamp } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
 import { defineOps, opsRoutes, FvTexts } from '../../ui/src/ops'
+import { toast, confirmDialog } from '../../ui/src/feedback'
 import type { Column } from '../../ui/src/elements'
 import { emptyPerson, roleLabel, masked, val, type Person, type Relative } from './forms'
 
@@ -137,8 +138,8 @@ class MvApplication extends Page {
         ? html`<fv-feld label="Notiz" type="textarea" .value=${this.note} @input=${(e: Event) => (this.note = val(e))}></fv-feld>
           <p class="buttons">
             ${a.status === 'eingegangen' ? html`<button @click=${() => this.act(() => api.post(`/internal/applications/${a.id}/check`, { notiz: this.note }), 'In Prüfung.')}>In Prüfung nehmen</button>` : nothing}
-            <button class="danger" @click=${() => confirm('Antrag ablehnen? Die Bankdaten werden gelöscht.') && this.act(() => api.post(`/internal/applications/${a.id}/reject`, { notiz: this.note }), 'Abgelehnt.')}>Ablehnen</button>
-            <button @click=${() => confirm('Antrag als zurückgezogen schließen? Die Bankdaten werden gelöscht.') && this.act(() => api.post(`/internal/applications/${a.id}/withdraw`, { notiz: this.note }), 'Geschlossen.')}>Zurückgezogen</button>
+            <button class="danger" @click=${async () => (await confirmDialog({ title: 'Antrag ablehnen?', text: 'Antrag ablehnen? Die Bankdaten werden gelöscht.', confirm: 'Antrag ablehnen', danger: true })) && this.act(() => api.post(`/internal/applications/${a.id}/reject`, { notiz: this.note }), 'Abgelehnt.')}>Ablehnen</button>
+            <button @click=${async () => (await confirmDialog({ title: 'Antrag schließen?', text: 'Antrag als zurückgezogen schließen? Die Bankdaten werden gelöscht.', confirm: 'Als zurückgezogen schließen', danger: true })) && this.act(() => api.post(`/internal/applications/${a.id}/withdraw`, { notiz: this.note }), 'Geschlossen.')}>Zurückgezogen</button>
           </p>
           <form class="row" @submit=${(e: Event) => { e.preventDefault(); void this.admit() }}>
             <fv-feld label="Eintritt am" type="date" required .value=${this.joined} .error=${this.fe('eintritt_am')} @input=${(e: Event) => (this.joined = val(e))}></fv-feld>
@@ -151,8 +152,7 @@ class MvApplication extends Page {
     await this.act(async () => {
       no = (await api.post<{ mitgliedsnummer: number }>(`/internal/applications/${this.a!.id}/admit`, { eintritt_am: this.joined })).mitgliedsnummer
     }, '')
-    if (no) this.notice = `Aufgenommen mit Mitgliedsnummer ${no}. Die Begrüßung geht per E-Mail raus.`
-    this.requestUpdate()
+    if (no) toast(`Aufgenommen mit Mitgliedsnummer ${no}. Die Begrüßung geht per E-Mail raus.`)
   }
 }
 
@@ -260,7 +260,7 @@ class MvRecord extends Page {
         <dt>Mandat</dt><dd>${d.mandat ? html`${d.mandat.mandatsreferenz}, erteilt ${instant(d.mandat.erteilt_am)}${d.mandat.kontoinhaber ? html`<br />${d.mandat.kontoinhaber}, IBAN endet auf ${d.mandat.iban_ende}` : nothing}` : 'kein aktives Mandat'}</dd>
       </dl>
       ${m.status === 'gekuendigt' && m.austritt_am && m.austritt_am >= today()
-        ? html`<p class="buttons"><button @click=${() => confirm('Kündigung zurücknehmen?') && this.act(() => api.post(`/internal/members/${m.id}/withdraw-cancellation`), 'Kündigung zurückgenommen.')}>Kündigung zurücknehmen</button></p>`
+        ? html`<p class="buttons"><button @click=${async () => (await confirmDialog({ title: 'Kündigung zurücknehmen?', text: 'Kündigung zurücknehmen? Die Mitgliedschaft läuft dann weiter.', confirm: 'Kündigung zurücknehmen' })) && this.act(() => api.post(`/internal/members/${m.id}/withdraw-cancellation`), 'Kündigung zurückgenommen.')}>Kündigung zurücknehmen</button></p>`
         : nothing}
       ${canBank() ? html`<mv-bank .mid=${m.id} @saved=${() => this.reload()}></mv-bank>` : nothing}
       <details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = { ...m, telefon: m.telefon ?? '', notiz: d.notiz }; this.requestUpdate() } }}>
@@ -329,7 +329,7 @@ class MvBank extends Page {
       ref = (await api.put<{ mandatsreferenz: string }>(`/internal/members/${this.mid}/mandate`, { kontoinhaber: this.form.kontoinhaber, iban: this.form.iban.replace(/\s+/g, ''), mandat_fassung: this.version })).mandatsreferenz
     }, '', false)
     if (ok) {
-      this.notice = `Neues Mandat ${ref} gespeichert. IBAN ${masked(this.form.iban)}.`
+      toast(`Neues Mandat ${ref} gespeichert. IBAN ${masked(this.form.iban)}.`)
       this.form = { kontoinhaber: '', iban: '' }
       this.full = null
       this.dispatchEvent(new Event('saved', { bubbles: true }))
@@ -448,7 +448,7 @@ class MvCancellationReview extends Page {
             <p class="buttons"><button class="primary" ?disabled=${this.busy || c.status !== 'zugeordnet'}>Bestätigen</button></p>
           </form>
           <fv-feld label="Grund für Zurückweisung" type="textarea" .value=${this.note} @input=${(e: Event) => (this.note = val(e))}></fv-feld>
-          <p class="buttons"><button class="danger" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/internal/cancellations/${c.id}/refuse`, { notiz: this.note }), 'Zurückgewiesen.')}>Zurückweisen</button></p>`
+          <p class="buttons"><button class="danger" ?disabled=${this.busy} @click=${async () => (await confirmDialog({ title: 'Kündigung zurückweisen?', text: `Kündigung von ${c.vorname} ${c.nachname} zurückweisen? Die Mitgliedschaft läuft weiter.`, confirm: 'Kündigung zurückweisen', danger: true })) && this.act(() => api.post(`/internal/cancellations/${c.id}/refuse`, { notiz: this.note }), 'Zurückgewiesen.')}>Zurückweisen</button></p>`
         : nothing}`
   }
 }

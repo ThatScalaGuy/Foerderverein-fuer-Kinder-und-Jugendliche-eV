@@ -3,6 +3,7 @@ import { html, nothing, type TemplateResult } from 'lit'
 import { api, requestKey } from '../../ui/src/api'
 import { Page, startPublic, trapField } from '../../ui/src/page'
 import { fieldText } from '../../ui/src/elements'
+import { pageMessage } from '../../ui/src/errors'
 import { instant } from '../../ui/src/format'
 
 interface Text {
@@ -47,14 +48,14 @@ class AbUmfrage extends Page {
   }
   /** Field errors stand at their question, so the box above shows only the message. */
   messages() {
-    return html`${this.actionError ? html`<fv-meldung kind="fehler">${this.actionError.message}</fv-meldung>` : nothing}`
+    return html`${this.actionError ? html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: 'Die Antwort' })}</fv-meldung>` : nothing}`
   }
   private set(i: number, v: Value) {
     this.values[i] = v
     this.requestUpdate()
   }
   private field(f: Field, i: number): TemplateResult {
-    const err = fieldText(this.actionError?.fields[`werte.${i}`])
+    const err = fieldText(this.actionError?.fields[`werte.${i}`], `werte.${i}`)
     const label = f.beschriftung + (f.pflicht ? ' *' : '')
     const v = this.values[i]
     const choice = (name: string, opts: [string, Value][]) => html`<fieldset><legend>${label}</legend>

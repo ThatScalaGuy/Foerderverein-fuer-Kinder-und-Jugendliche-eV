@@ -1,5 +1,7 @@
 // Calls the service's own routes under /api/v1. Writes carry the CSRF value of the session.
 
+import { confirmDialog } from './feedback'
+
 export interface Me {
   sub: string
   name: string
@@ -66,6 +68,26 @@ async function toError(res: Response): Promise<ApiError> {
   )
 }
 
+function toLogin() {
+  location.href = '/auth/login?ziel=' + encodeURIComponent(location.pathname + location.search)
+}
+
+let asking = false
+
+/** expired asks before leaving the page, so people can copy what they typed. */
+async function expired() {
+  if (asking) return
+  asking = true
+  const again = await confirmDialog({
+    title: 'Sitzung abgelaufen',
+    text: 'Ihre Sitzung ist abgelaufen. Nach der Anmeldung müssen Sie die Eingaben auf dieser Seite wiederholen.',
+    confirm: 'Neu anmelden',
+    cancel: 'Auf der Seite bleiben',
+  })
+  asking = false
+  if (again) toLogin()
+}
+
 async function send<T>(method: string, path: string, body?: BodyInit, contentType?: string): Promise<T> {
   const headers: Record<string, string> = {}
   if (contentType) headers['Content-Type'] = contentType
@@ -77,7 +99,8 @@ async function send<T>(method: string, path: string, body?: BodyInit, contentTyp
     throw new ApiError(0, 'stoerung', 'Keine Verbindung. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut.')
   }
   if (res.status === 401 && path.startsWith('/internal')) {
-    location.href = '/auth/login?ziel=' + encodeURIComponent(location.pathname + location.search)
+    if (method === 'GET') toLogin()
+    else void expired()
   }
   if (!res.ok) throw await toError(res)
   const text = await res.text()

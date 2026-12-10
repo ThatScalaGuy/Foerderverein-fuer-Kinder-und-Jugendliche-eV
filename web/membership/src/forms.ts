@@ -83,7 +83,7 @@ export class MvPerson extends LightElement {
     const p = this.data
     const f = (k: keyof Person, label: string, opts: { type?: string; ac?: string; req?: boolean } = {}) =>
       html`<fv-feld label=${label} type=${opts.type ?? 'text'} autocomplete=${opts.ac ?? 'off'} ?required=${opts.req ?? true} .value=${p[k]}
-        .error=${fieldText(this.errors[k])} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
+        .error=${fieldText(this.errors[k], k)} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
     return html`<fieldset><legend>Mitglied</legend>
       <div class="row">${f('vorname', 'Vorname', { ac: 'given-name' })}${f('nachname', 'Nachname', { ac: 'family-name' })}</div>
       ${f('strasse', 'Straße und Hausnummer', { ac: 'street-address' })}
@@ -110,11 +110,11 @@ export class MvFamily extends LightElement {
     return html`${this.data.map((r, i) => html`<fieldset>
         <legend>${roleLabel(r.rolle)}</legend>
         <div class="row">
-          <fv-feld label="Vorname" required .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`])} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
-          <fv-feld label="Nachname" required .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`])} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
+          <fv-feld label="Vorname" required .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`], `angehoerige.${i}.vorname`)} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
+          <fv-feld label="Nachname" required .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`], `angehoerige.${i}.nachname`)} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
         </div>
         ${r.rolle === 'erziehungsberechtigt'
-          ? html`<fv-feld label="E-Mail (freiwillig)" type="email" .value=${r.email ?? ''} .error=${fieldText(this.errors[`angehoerige.${i}.email`])} @input=${(e: Event) => (r.email = val(e))}></fv-feld>
+          ? html`<fv-feld label="E-Mail (freiwillig)" type="email" .value=${r.email ?? ''} .error=${fieldText(this.errors[`angehoerige.${i}.email`], `angehoerige.${i}.email`)} @input=${(e: Event) => (r.email = val(e))}></fv-feld>
               <label class="check"><input type="checkbox" .checked=${!!r.im_verteiler} @change=${(e: Event) => (r.im_verteiler = (e.target as HTMLInputElement).checked)} /><span>Diese Person bekommt die Vereinsinfos per E-Mail.</span></label>`
           : nothing}
         <p><button type="button" @click=${() => { this.data.splice(i, 1); this.requestUpdate() }}>Entfernen</button></p>
@@ -141,8 +141,8 @@ export class MvMandate extends LightElement {
     const b = this.data
     return html`<fieldset><legend>SEPA-Lastschriftmandat</legend>
       ${this.text ? html`<pre class="text">${this.text}</pre>` : nothing}
-      <fv-feld label="Kontoinhaber" required autocomplete="name" .value=${b.kontoinhaber} .error=${fieldText(this.errors['kontoinhaber'])} @input=${(e: Event) => (b.kontoinhaber = val(e))}></fv-feld>
-      <fv-feld label="IBAN" required autocomplete="off" .value=${b.iban} .error=${fieldText(this.errors['iban'])} @input=${(e: Event) => (b.iban = val(e))}></fv-feld>
+      <fv-feld label="Kontoinhaber" required autocomplete="name" .value=${b.kontoinhaber} .error=${fieldText(this.errors['kontoinhaber'], 'kontoinhaber')} @input=${(e: Event) => (b.kontoinhaber = val(e))}></fv-feld>
+      <fv-feld label="IBAN" required autocomplete="off" .value=${b.iban} .error=${fieldText(this.errors['iban'], 'iban')} @input=${(e: Event) => (b.iban = val(e))}></fv-feld>
       <label class="check"><input type="checkbox" .checked=${b.mandat_zustimmung} @change=${(e: Event) => { b.mandat_zustimmung = (e.target as HTMLInputElement).checked }} />
         <span>Ich erteile das SEPA-Lastschriftmandat.</span></label>
       ${this.errors['mandat_zustimmung'] ? html`<p class="error-text">Bitte erteilen Sie das Mandat.</p>` : nothing}
