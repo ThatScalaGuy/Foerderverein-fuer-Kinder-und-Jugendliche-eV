@@ -163,6 +163,7 @@ fieldset.chips .hint, fieldset.chips .error-text { margin: 0.25rem 0 0; font-siz
 fieldset.chips .hint { color: var(--fv-muted); }
 fieldset.chips .error-text { color: var(--fv-error); font-weight: 600; }
 fieldset.chips .hint:empty, fieldset.chips .error-text:empty { display: none; }
+label.check + .error-text, fieldset > .error-text { margin: 0.25rem 0 0; color: var(--fv-error); font-weight: 600; font-size: 0.9rem; }
 .chip-list { display: flex; flex-wrap: wrap; gap: var(--fv-space-2); }
 .chip { position: relative; display: inline-flex; align-items: center; gap: 0.35rem; min-height: var(--fv-target); padding: 0.35rem 0.9rem; border: 1px solid #5d676d; border-radius: 1.5rem; background: #fff; cursor: pointer; }
 .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }

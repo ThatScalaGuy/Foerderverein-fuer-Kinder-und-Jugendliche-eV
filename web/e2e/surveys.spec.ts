@@ -39,6 +39,27 @@ test('survey: answers are sent with the version and field errors are shown', asy
   expect(sent).toMatchObject({ vorgang: key, fassung: 2, werte: ['Sonntag', ['Kasse'], true, 3], datenschutz_fassung: 1 })
 })
 
+test('survey: the focus jumps to the first question with an error, the box links to each one', async ({ page }) => {
+  const felder = [
+    ...survey.felder,
+    ...['Name', 'Klasse', 'Ort', 'Uhrzeit'].map((b) => ({ art: 'text', beschriftung: b, pflicht: false })),
+  ]
+  await mockApi(page, {
+    'GET /abfragen/sommerfest': { ...survey, felder },
+    'POST /abfragen/sommerfest/antworten': (route: Route) =>
+      route.fulfill({ status: 422, json: { fehler: 'validierung', meldung: 'Bitte prüfen.', felder: { 'werte.2': 'pflicht', 'werte.0': 'pflicht' } } }),
+  })
+  await page.goto('/umfrage/sommerfest')
+  await expect(page.getByText('8 Fragen, davon 2 Pflicht')).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Samstag' })).toBeVisible()
+  await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
+  await page.getByRole('button', { name: 'Absenden' }).click()
+  await expect(page.getByRole('radio', { name: 'Samstag' })).toBeFocused()
+  await page.getByRole('link', { name: 'Kommen Sie?' }).click()
+  await expect(page.getByRole('radio', { name: 'ja' })).toBeFocused()
+  await expect(page).toHaveURL(/\/umfrage\/sommerfest$/)
+})
+
 test('survey: a closed survey takes no answers', async ({ page }) => {
   await mockApi(page, { 'GET /abfragen/sommerfest': { ...survey, offen: false } })
   await page.goto('/umfrage/sommerfest')

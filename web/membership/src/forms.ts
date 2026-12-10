@@ -61,6 +61,18 @@ export function ibanValid(raw: string): boolean {
   return rest === 1
 }
 
+/** ibanGroups shows an IBAN in groups of four, in capitals. */
+export const ibanGroups = (raw: string) => raw.replace(/[^0-9A-Za-z]/g, '').toUpperCase().replace(/(.{4})(?=.)/g, '$1 ')
+
+/** ibanProblem is the exact text for a wrong IBAN, or "" when it is fine or empty. */
+export function ibanProblem(raw: string): string {
+  const s = raw.replace(/\s+/g, '').toUpperCase()
+  if (!s) return ''
+  if (s.startsWith('DE') && s.length !== 22)
+    return s.length < 22 ? `Eine deutsche IBAN hat 22 Stellen. Es fehlen ${22 - s.length}.` : `Eine deutsche IBAN hat 22 Stellen. Es sind ${s.length - 22} zu viel.`
+  return ibanValid(s) ? '' : 'Die IBAN ist nicht gültig. Bitte prüfen Sie die Ziffern.'
+}
+
 export function bankMissing(b: Bank): Record<string, string> {
   const f: Record<string, string> = {}
   if (!b.kontoinhaber.trim()) f['kontoinhaber'] = 'pflicht'
@@ -81,14 +93,14 @@ export class MvPerson extends LightElement {
   }
   render() {
     const p = this.data
-    const f = (k: keyof Person, label: string, opts: { type?: string; ac?: string; req?: boolean } = {}) =>
+    const f = (k: keyof Person, label: string, opts: { type?: string; ac?: string; req?: boolean; max?: number; mode?: string } = {}) =>
       html`<fv-feld label=${label} type=${opts.type ?? 'text'} autocomplete=${opts.ac ?? 'off'} ?required=${opts.req ?? true} .value=${p[k]}
-        .error=${fieldText(this.errors[k], k)} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
+        maxlength=${opts.max ?? 200} inputmode=${opts.mode ?? ''} .error=${fieldText(this.errors[k], k)} @input=${(e: Event) => (p[k] = val(e))}></fv-feld>`
     return html`<fieldset><legend>Mitglied</legend>
       <div class="row">${f('vorname', 'Vorname', { ac: 'given-name' })}${f('nachname', 'Nachname', { ac: 'family-name' })}</div>
       ${f('strasse', 'Straße und Hausnummer', { ac: 'street-address' })}
-      <div class="row">${f('plz', 'PLZ', { ac: 'postal-code' })}${f('ort', 'Ort', { ac: 'address-level2' })}</div>
-      <div class="row">${f('email', 'E-Mail', { type: 'email', ac: 'email' })}${f('telefon', 'Telefon (freiwillig)', { type: 'tel', ac: 'tel', req: false })}</div>
+      <div class="row">${f('plz', 'PLZ', { ac: 'postal-code', max: 5, mode: 'numeric' })}${f('ort', 'Ort', { ac: 'address-level2' })}</div>
+      <div class="row">${f('email', 'E-Mail', { type: 'email', ac: 'email' })}${f('telefon', 'Telefon (freiwillig)', { type: 'tel', ac: 'tel', req: false, max: 50 })}</div>
     </fieldset>`
   }
 }
@@ -110,11 +122,11 @@ export class MvFamily extends LightElement {
     return html`${this.data.map((r, i) => html`<fieldset>
         <legend>${roleLabel(r.rolle)}</legend>
         <div class="row">
-          <fv-feld label="Vorname" required .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`], `angehoerige.${i}.vorname`)} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
-          <fv-feld label="Nachname" required .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`], `angehoerige.${i}.nachname`)} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
+          <fv-feld label="Vorname" required maxlength="200" .value=${r.vorname} .error=${fieldText(this.errors[`angehoerige.${i}.vorname`], `angehoerige.${i}.vorname`)} @input=${(e: Event) => (r.vorname = val(e))}></fv-feld>
+          <fv-feld label="Nachname" required maxlength="200" .value=${r.nachname} .error=${fieldText(this.errors[`angehoerige.${i}.nachname`], `angehoerige.${i}.nachname`)} @input=${(e: Event) => (r.nachname = val(e))}></fv-feld>
         </div>
         ${r.rolle === 'erziehungsberechtigt'
-          ? html`<fv-feld label="E-Mail (freiwillig)" type="email" .value=${r.email ?? ''} .error=${fieldText(this.errors[`angehoerige.${i}.email`], `angehoerige.${i}.email`)} @input=${(e: Event) => (r.email = val(e))}></fv-feld>
+          ? html`<fv-feld label="E-Mail (freiwillig)" type="email" maxlength="200" .value=${r.email ?? ''} .error=${fieldText(this.errors[`angehoerige.${i}.email`], `angehoerige.${i}.email`)} @input=${(e: Event) => (r.email = val(e))}></fv-feld>
               <label class="check"><input type="checkbox" .checked=${!!r.im_verteiler} @change=${(e: Event) => (r.im_verteiler = (e.target as HTMLInputElement).checked)} /><span>Diese Person bekommt die Vereinsinfos per E-Mail.</span></label>`
           : nothing}
         <p><button type="button" @click=${() => { this.data.splice(i, 1); this.requestUpdate() }}>Entfernen</button></p>
@@ -126,23 +138,52 @@ export class MvFamily extends LightElement {
   }
 }
 
-/** mv-mandat edits holder and IBAN; shows the mandate text and the consent box. */
+let pointerDown = false
+document.addEventListener('pointerdown', () => (pointerDown = true), true)
+document.addEventListener('pointerup', () => (pointerDown = false), true)
+
+/** mv-mandat edits holder and IBAN; shows the mandate text and the consent box.
+ * The IBAN is grouped while typing and checked when the field is left. */
 export class MvMandate extends LightElement {
-  static properties = { data: { attribute: false }, errors: { attribute: false }, text: {} }
+  static properties = { data: { attribute: false }, errors: { attribute: false }, text: {}, ibanError: { state: true } }
   declare data: Bank
   declare errors: Record<string, string>
   declare text: string
+  declare ibanError: string
   constructor() {
     super()
     this.errors = {}
     this.text = ''
+    this.ibanError = ''
+  }
+  private typeIban(e: Event) {
+    const el = e.target as HTMLInputElement
+    // Keep the caret behind the same character after the spaces move.
+    const before = el.value.slice(0, el.selectionStart ?? el.value.length).replace(/[^0-9A-Za-z]/g, '').length
+    const out = ibanGroups(el.value)
+    el.value = out
+    let i = 0
+    for (let n = 0; i < out.length && n < before; i++) if (out[i] !== ' ') n++
+    el.setSelectionRange(i, i)
+    this.data.iban = out
+    // An error goes away as soon as the field changes.
+    delete this.errors['iban']
+    this.ibanError = ''
+  }
+  /** leaveIban checks the IBAN. During a click the text waits until the click is done, or the
+   * new line would move the target away under the pointer. */
+  private leaveIban() {
+    const show = () => (this.ibanError = ibanProblem(this.data.iban))
+    if (pointerDown) document.addEventListener('pointerup', () => setTimeout(show), { once: true })
+    else show()
   }
   render() {
     const b = this.data
     return html`<fieldset><legend>SEPA-Lastschriftmandat</legend>
       ${this.text ? html`<pre class="text">${this.text}</pre>` : nothing}
-      <fv-feld label="Kontoinhaber" required autocomplete="name" .value=${b.kontoinhaber} .error=${fieldText(this.errors['kontoinhaber'], 'kontoinhaber')} @input=${(e: Event) => (b.kontoinhaber = val(e))}></fv-feld>
-      <fv-feld label="IBAN" required autocomplete="off" .value=${b.iban} .error=${fieldText(this.errors['iban'], 'iban')} @input=${(e: Event) => (b.iban = val(e))}></fv-feld>
+      <fv-feld label="Kontoinhaber" required autocomplete="name" maxlength="200" .value=${b.kontoinhaber} .error=${fieldText(this.errors['kontoinhaber'], 'kontoinhaber')} @input=${(e: Event) => (b.kontoinhaber = val(e))}></fv-feld>
+      <fv-feld label="IBAN" required autocomplete="off" autocapitalize="characters" maxlength="42" .value=${b.iban} .error=${this.ibanError || fieldText(this.errors['iban'], 'iban')}
+        @input=${(e: Event) => this.typeIban(e)} @focusout=${() => this.leaveIban()}></fv-feld>
       <label class="check"><input type="checkbox" .checked=${b.mandat_zustimmung} @change=${(e: Event) => { b.mandat_zustimmung = (e.target as HTMLInputElement).checked }} />
         <span>Ich erteile das SEPA-Lastschriftmandat.</span></label>
       ${this.errors['mandat_zustimmung'] ? html`<p class="error-text">Bitte erteilen Sie das Mandat.</p>` : nothing}

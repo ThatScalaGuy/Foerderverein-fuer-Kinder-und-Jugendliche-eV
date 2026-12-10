@@ -3,7 +3,7 @@
 import { html, nothing, type TemplateResult } from 'lit'
 import { requestKey } from './api'
 import { Page, asError, trapField, onlyFieldErrors } from './page'
-import { fieldLabel, fieldMessage, isTechnical, pageMessage } from './errors'
+import { fieldMessage, isTechnical, pageMessage } from './errors'
 import type { ApiError } from './api'
 
 export interface SectionDef {
@@ -302,11 +302,9 @@ export abstract class SectionForm extends Page {
   private openBody(d: SectionDef) {
     const reason = this.reasons[d.id]
     const status = d.status?.()
-    const list = Object.entries(this.errors).filter(([k]) => k !== 'datenschutz' && this.ownerOf(k) === d.id)
     return html`<form class="section-body" novalidate @submit=${(e: Event) => { e.preventDefault(); void this.confirm(d.id) }}>
       ${reason ? html`<fv-meldung kind="fehler">${reason}</fv-meldung>` : nothing}
       ${d.body()}
-      ${list.length && this.actionError ? html`<fv-meldung kind="fehler"><p>Bitte prüfen Sie die markierten Felder.</p><ul>${list.map(([k, v]) => html`<li>${fieldLabel(k)}: ${fieldMessage(k, v, this.fieldOverrides)}</li>`)}</ul></fv-meldung>` : nothing}
       ${trapField(this)}
       <div class="buttons section-buttons ${status !== undefined ? 'sticky-bar' : ''}">
         ${status !== undefined ? html`<span class="bar-status" role="status">${status}</span>` : nothing}

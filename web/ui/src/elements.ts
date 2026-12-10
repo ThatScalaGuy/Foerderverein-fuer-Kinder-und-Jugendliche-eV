@@ -102,7 +102,7 @@ export class FvLayout extends LitElement {
 export class FvField extends LightElement {
   static properties = {
     label: {}, name: {}, type: {}, value: {}, error: {}, hint: {}, required: { type: Boolean },
-    maxlength: { type: Number }, autocomplete: {}, min: {}, max: {}, disabled: { type: Boolean },
+    maxlength: { type: Number }, autocomplete: {}, min: {}, max: {}, disabled: { type: Boolean }, inputmode: {}, autocapitalize: {},
   }
   declare label: string
   declare name: string
@@ -116,6 +116,8 @@ export class FvField extends LightElement {
   declare min: string
   declare max: string
   declare disabled: boolean
+  declare inputmode: string
+  declare autocapitalize: string
   private uid = nextId()
   constructor() {
     super()
@@ -134,7 +136,7 @@ export class FvField extends LightElement {
             maxlength=${this.maxlength || nothing} aria-invalid=${this.error ? 'true' : 'false'} aria-describedby=${desc}></textarea>`
         : html`<input id=${this.uid} name=${this.name} type=${this.type} .value=${this.value ?? ''} ?required=${this.required} ?disabled=${this.disabled}
             maxlength=${this.maxlength || nothing} autocomplete=${this.autocomplete || nothing} min=${this.min || nothing} max=${this.max || nothing}
-            aria-invalid=${this.error ? 'true' : 'false'} aria-describedby=${desc} />`
+            inputmode=${this.inputmode || nothing} autocapitalize=${this.autocapitalize || nothing} aria-invalid=${this.error ? 'true' : 'false'} aria-describedby=${desc} />`
     return html`<div class="field ${this.error ? 'has-error' : ''}">
       <label for=${this.uid}>${this.label}${this.required ? html`<span aria-hidden="true"> *</span>` : nothing}</label>
       ${input}
