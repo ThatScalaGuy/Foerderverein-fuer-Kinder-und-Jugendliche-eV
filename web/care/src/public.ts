@@ -2,10 +2,12 @@ import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
+import { SectionForm, type SectionDef } from '../../ui/src/sections'
+import { navigate } from '../../ui/src/router'
 import { pageMessage } from '../../ui/src/errors'
-import { day, instant, weekdayDay } from '../../ui/src/format'
-import { emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
-import { planSummary, type Plan, type Day } from './plan'
+import { day, instant, today, weekdayDay } from '../../ui/src/format'
+import { contactSummary, emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
+import { mealsSummary, planErrors, timesSummary, type Offer, type Plan, type Day } from './plan'
 
 interface Text {
   fassung: number
@@ -67,6 +69,8 @@ class BtList extends Page {
   data: Overview | null = null
   async load() {
     this.data = await api.get<Overview>('/' + this.kind)
+    // With exactly one open period the list is one click too many. Replace, so "back" does not bounce.
+    if (this.data.offen.length === 1) navigate(`/${this.kind}/${encodeURIComponent(this.data.offen[0].kennung)}`, true)
   }
   view() {
     return html`<h1>${this.kind === 'mittag' ? 'Mittagsbetreuung' : 'Ferienbetreuung'}</h1><div class="cards">${overview(this.kind, this.data!)}</div>`
@@ -117,97 +121,109 @@ abstract class Form extends Page {
   }
 }
 
-class BtLunchForm extends Form {
+/** childSections are "Kind" and "Kontakt", the same in both care forms. */
+function childSections(f: SectionForm & { entry: Entry }): SectionDef[] {
+  return [
+    {
+      id: 'kind', title: 'Kind', prefixes: ['kind'],
+      validate: () => missing(f.entry, 'kind'),
+      summary: () => `${f.entry.kind.vorname} ${f.entry.kind.nachname}, Klasse ${f.entry.kind.klasse}`,
+      body: () => html`<bt-kontakte section="kind" .data=${f.entry} .errors=${f.errors}></bt-kontakte>`,
+    },
+    {
+      id: 'kontakt', title: 'Kontakt', prefixes: ['kontakte', 'bemerkung'],
+      validate: () => missing(f.entry, 'kontakte'),
+      summary: () => contactSummary(f.entry),
+      body: () => html`<bt-kontakte section="kontakte" .data=${f.entry} .errors=${f.errors}></bt-kontakte>`,
+    },
+  ]
+}
+
+/** newChild empties the child for the next registration. The class stays, siblings are often in the same one. */
+function newChild(e: Entry): Entry {
+  return { ...e, kind: { vorname: '', nachname: '', klasse: e.kind.klasse }, bemerkung: '' }
+}
+
+function closed(p: Period) {
+  return html`<h1>${p.bezeichnung}</h1><fv-meldung>Die Anmeldung ist geschlossen.${p.anmeldung_bis ? ` Sie lief bis ${instant(p.anmeldung_bis)}.` : ''}</fv-meldung>
+    <p><a href="/">Zur Übersicht</a></p>`
+}
+
+class BtLunchForm extends SectionForm {
+  static properties = { slug: {} }
+  declare slug: string
   year: Year | null = null
+  entry: Entry = emptyEntry()
   plan: Plan = {}
   start = ''
-  steps = ['Kind', 'Kontakte', 'Wochenplan', 'Prüfen', 'Eingang']
+  done = false
+  word = 'Die Anmeldung'
+  submitLabel = 'Verbindlich anmelden'
   async load() {
     this.year = await api.get<Year>(`/mittag/${encodeURIComponent(this.slug)}`)
-    if (!this.start) this.start = this.year.beginn
+    // The later of today and the first school day (B5).
+    if (!this.start) this.start = this.year.beginn > today() ? this.year.beginn : today()
   }
   hasData() {
     return !!this.year
   }
-  private async send() {
-    this.sending = true
-    this.actionError = null
-    this.requestUpdate()
-    try {
-      await api.post(`/mittag/${encodeURIComponent(this.slug)}/anmeldungen`, {
-        vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
-      })
-      this.go(4)
-    } catch (e) {
-      const err = asError(e)
-      this.actionError = err
-      this.errors = err.fields
-      const s = stepOf(err.fields, [['kind', 0], ['kontakte', 1], ['bemerkung', 1], ['wochenplan', 2], ['beginn', 2]])
-      if (s !== null) this.go(s)
-    } finally {
-      this.sending = false
-      this.requestUpdate()
-    }
+  privacyText() {
+    return this.year?.datenschutz
+  }
+  private get offer(): Offer {
+    return { times: this.year!.zeiten, mealDays: this.year!.essenstage }
+  }
+  sections(): SectionDef[] {
+    const y = this.year!
+    return [
+      {
+        id: 'zeiten', title: 'Betreuungstage und Zeiten', prefixes: [/^wochenplan(\.[a-z]+\.ende)?$/, 'beginn'],
+        validate: () => {
+          const f = planErrors(this.plan, this.offer, 'zeiten')
+          if (!this.start || this.start < y.beginn || this.start > y.ende) f['beginn'] = 'ausserhalb'
+          return f
+        },
+        summary: () => `${timesSummary(this.plan)}, ab ${day(this.start)}`,
+        body: () => html`<bt-wochenplan show="zeiten" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>
+          <fv-feld label="Erster Betreuungstag" type="date" required .min=${y.beginn} .max=${y.ende} .value=${this.start}
+            hint=${this.start === y.beginn ? 'Vorbelegt: erster Schultag' : 'Vorbelegt: heute'}
+            .error=${this.errors['beginn'] ? `Der erste Betreuungstag muss im Schuljahr liegen (${day(y.beginn)} bis ${day(y.ende)}).` : ''}
+            @input=${(e: Event) => (this.start = (e.target as HTMLInputElement).value)}></fv-feld>`,
+      },
+      {
+        id: 'essen', title: 'Mittagessen', prefixes: [/^wochenplan\.[a-z]+\.essen$/],
+        validate: () => planErrors(this.plan, this.offer, 'essen'),
+        summary: () => mealsSummary(this.plan, this.offer),
+        body: () => html`<bt-wochenplan show="essen" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>`,
+        auto: () => !Object.keys(this.plan).some((wd) => y.essenstage.includes(wd)),
+      },
+      ...childSections(this),
+    ]
+  }
+  async send() {
+    await api.post(`/mittag/${encodeURIComponent(this.slug)}/anmeldungen`, {
+      vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
+    })
+    this.done = true
+  }
+  private another() {
+    this.done = false
+    this.entry = newChild(this.entry)
+    this.restart(['zeiten', 'essen', 'kontakt'])
   }
   view() {
     const y = this.year!
-    if (!y.offen && this.step < 4) {
-      return html`<h1>${y.bezeichnung}</h1><fv-meldung>Die Anmeldung ist geschlossen.${y.anmeldung_bis ? ` Sie lief bis ${instant(y.anmeldung_bis)}.` : ''}</fv-meldung>`
-    }
-    const submit = (fn: () => void) => (e: Event) => {
-      e.preventDefault()
-      fn()
-    }
-    let body
-    switch (this.step) {
-      case 0:
-        body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kind')))} novalidate>
-          ${y.hinweis ? html`<p class="hint">${y.hinweis}</p>` : nothing}
-          ${y.hinweis_text?.inhalt ? html`<pre class="text">${y.hinweis_text.inhalt}</pre>` : nothing}
-          <bt-kontakte section="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
-        break
-      case 1:
-        body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kontakte')))} novalidate>
-          <bt-kontakte section="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
-        break
-      case 2:
-        body = html`<form @submit=${submit(() => {
-          const f: Record<string, string> = {}
-          if (Object.keys(this.plan).length === 0) f['wochenplan'] = 'pflicht'
-          for (const [wd, d] of Object.entries(this.plan)) if (y.essenstage.includes(wd) && !d.essen) f[`wochenplan.${wd}.essen`] = 'pflicht'
-          if (!this.start || this.start < y.beginn || this.start > y.ende) f['beginn'] = 'ausserhalb'
-          this.next(f)
-        })} novalidate>
-          <fv-feld label="Erster Betreuungstag" type="date" required .min=${y.beginn} .max=${y.ende} .value=${this.start}
-            .error=${this.errors['beginn'] ? 'Bitte ein Datum im Schuljahr wählen.' : ''} @input=${(e: Event) => (this.start = (e.target as HTMLInputElement).value)}></fv-feld>
-          <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>${this.nav()}</form>`
-        break
-      case 3:
-        body = html`<form @submit=${submit(() => {
-          if (!this.consent) return this.next({ datenschutz: 'pflicht' })
-          void this.send()
-        })} novalidate>
-          <h2>Bitte prüfen</h2>
-          ${entrySummary(this.entry)}
-          <h3>Ab ${day(this.start)}</h3>
-          ${planSummary(this.plan, y.essenstage)}
-          ${this.privacy(y.datenschutz)}
-          ${this.nav('Verbindlich anmelden')}</form>`
-        break
-      default:
-        body = html`<div class="result"><h2>Anmeldung eingegangen</h2>
+    if (this.done)
+      return html`<h1>${y.bezeichnung}</h1><div class="result"><h2>Anmeldung eingegangen</h2>
           <p>Die Anmeldung für ${this.entry.kind.vorname} ist eingegangen. Sie erhalten eine Bestätigung per E-Mail. Die Betreuungsleitung prüft die Anmeldung und meldet sich.</p></div>
-          <p class="buttons"><button type="button" class="primary" @click=${() => this.sibling(0)}>Weiteres Kind anmelden</button> <a href="/">Zur Übersicht</a></p>`
-    }
+          <p class="buttons"><button type="button" class="primary" @click=${() => this.another()}>Weiteres Kind anmelden</button> <a href="/">Zur Übersicht</a></p>`
+    if (!y.offen) return closed(y)
     return html`<h1>${y.bezeichnung}</h1>
-      <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) ? html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: 'Die Anmeldung' })}</fv-meldung>` : nothing}
-      ${body}`
-  }
-  render() {
-    if (this.loading && !this.year) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return this.loadError()
-    return this.view()
+      <p class="lead">Mittagsbetreuung anmelden${y.anmeldung_bis ? html` · Anmeldung bis ${instant(y.anmeldung_bis)}` : nothing}</p>
+      ${y.hinweis ? html`<p class="hint">${y.hinweis}</p>` : nothing}
+      ${y.hinweis_text?.inhalt ? html`<pre class="text">${y.hinweis_text.inhalt}</pre>` : nothing}
+      <p class="hint">* Pflichtfeld</p>
+      ${this.renderSections()}`
   }
 }
 

@@ -47,6 +47,73 @@ test('holiday period settings: reminder and confirmation by link are sent', asyn
   expect(sent).toMatchObject({ bestaetigung_per_link: true, haltezeit_stunden: 24, erinnerung: { zielgruppe: 'ferien:p1', tage_vorher: 5 } })
 })
 
+test('"Plan ändern" starts with the current plan and sends the change with the other days', async ({ page }) => {
+  const times = ['13:00', '14:00', '16:00']
+  const schuljahr = {
+    id: 'y1', kennung: '2026', bezeichnung: 'Schuljahr 2026/27', status: 'offen', hinweis: '', beginn: '2026-09-14', ende: '2027-07-30',
+    zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo', 'tu', 'we', 'th'], schliesstage: [],
+    erinnerung: { zielgruppe: '', tage_vorher: 0 },
+  }
+  const veg = { ende: '14:00', essen: 'vegetarisch' }
+  const sent: Record<string, unknown>[] = []
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/registrations/r1': {
+      id: 'r1', status: 'uebernommen', beginn: '2026-09-14', beendet_zum: '', quelle: 'formular', eingang: '2026-06-01T08:00:00Z', schuljahr,
+      kind: { vorname: 'Mia', nachname: 'Muster', klasse: '2b' }, kontakte: [{ name: 'Eva Muster', telefon: '1', email: 'eva@example.org' }], bemerkung: '',
+      plaene: [
+        { id: 'p1', gueltig_ab: '2026-09-14', wochenplan: { mo: { ende: '13:00', essen: 'kein' } }, erfasst_von: '' },
+        { id: 'p2', gueltig_ab: '2026-10-01', wochenplan: { mo: veg, tu: veg }, erfasst_von: 'Lea' },
+      ],
+    },
+    'POST /internal/lunch/registrations/r1/plans': (route: Route, body: Record<string, unknown>) => {
+      sent.push(body)
+      return route.fulfill({ status: 201, json: { id: 'p3' } })
+    },
+  })
+  await page.clock.setFixedTime(new Date('2026-12-10T10:00:00Z'))
+  await page.goto('/internal/lunch/2026/registrations/r1')
+  await page.getByText('Plan ändern ab Datum').click()
+  await expect(page.getByRole('checkbox', { name: 'Montag' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Dienstag' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Mittwoch' })).not.toBeChecked()
+  await expect(page.getByRole('radio', { name: '14:00' })).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Mittwoch' }).check()
+  await page.getByRole('button', { name: 'Plan speichern' }).click()
+  await expect(page.getByText('Neuer Plan gespeichert.')).toBeVisible()
+  expect(sent).toHaveLength(1)
+  expect(sent[0].wochenplan).toEqual({ mo: veg, tu: veg, we: veg })
+})
+
+test('staff lunch entry: a day without a time is not sent', async ({ page }) => {
+  const times = ['13:00', '14:00']
+  const sent: unknown[] = []
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2026': {
+      id: 'y1', kennung: '2026', bezeichnung: 'Schuljahr 2026/27', status: 'offen', hinweis: '', beginn: '2026-09-14', ende: '2027-07-30',
+      zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo'], schliesstage: [], erinnerung: { zielgruppe: '', tage_vorher: 0 },
+    },
+    'POST /internal/lunch/school-years/y1/registrations': (route: Route, body: unknown) => {
+      sent.push(body)
+      return route.fulfill({ status: 201, json: { id: 'r9' } })
+    },
+  })
+  await page.goto('/internal/lunch/2026/registrations/new')
+  await page.getByLabel('Vorname').fill('Mia')
+  await page.getByLabel('Nachname').fill('Muster')
+  await page.getByLabel('Klasse').fill('2b')
+  await page.getByLabel('Name').first().fill('Eva Muster')
+  await page.getByLabel('Telefon').first().fill('1')
+  await page.getByLabel('E-Mail').fill('eva@example.org')
+  await page.getByRole('button', { name: 'Alle Tage' }).click()
+  await page.getByRole('radio', { name: '14:00' }).click()
+  await page.getByRole('radio', { name: 'vegetarisch', exact: true }).click()
+  await page.getByRole('button', { name: 'Anmeldung speichern' }).click()
+  await expect(page.getByText('Bitte für Freitag eine Zeit wählen.').first()).toBeVisible()
+  expect(sent).toHaveLength(0)
+})
+
 const today = { datum: '2027-03-01', naechste_ferientage: [] }
 
 for (const [who, rollen, seen, hidden] of [

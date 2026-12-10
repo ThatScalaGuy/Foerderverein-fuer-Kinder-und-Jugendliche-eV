@@ -21,6 +21,7 @@ export const fieldTexts: Record<string, string> = {
   'mandat_zustimmung.pflicht': 'Bitte erteilen Sie das Mandat.',
   'wochenplan.pflicht': 'Bitte mindestens einen Betreuungstag wählen.',
   'wochenplan.*.ende.ungueltig': 'Diese Endzeit gibt es am {Wochentag} nicht. Bitte neu wählen.',
+  'wochenplan.*.ende.pflicht': 'Bitte für {Wochentag} eine Zeit wählen.',
   'wochenplan.*.essen.pflicht': 'Bitte für {Wochentag} ein Essen oder ‚kein Essen‘ wählen.',
   'wochenplan.*.essen.kein_essenstag': 'Am {Wochentag} gibt es kein Mittagessen.',
   'wochenplan.*.essen.ohne_betreuung': 'Essen gibt es nur an Tagen mit Betreuung.',

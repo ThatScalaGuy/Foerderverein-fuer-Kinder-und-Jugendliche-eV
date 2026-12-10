@@ -8,7 +8,7 @@ import { navigate, searchParam } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
-import { planSummary, mealLabel, type Plan } from './plan'
+import { planSummary, mealLabel, checkPlan, currentPlan, type Plan } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
 
 const regStatus: Record<string, string> = { eingegangen: 'eingegangen', uebernommen: 'übernommen', abgelehnt: 'abgelehnt', beendet: 'beendet' }
@@ -202,10 +202,14 @@ export class BtRegistration extends Page {
   r: RegDetail | null = null
   edit: Entry | null = null
   plan: Plan = {}
+  seeded = false
   validFrom = today()
   lastDay = today()
   async load() {
     this.r = await api.get<RegDetail>(`/internal/lunch/registrations/${this.rid}`)
+    // "Plan ändern" starts from the plan in force today, so a change of one day needs no new week (K6).
+    if (!this.seeded) this.plan = structuredClone(currentPlan(this.r.plaene, today()))
+    this.seeded = true
   }
   hasData() {
     return !!this.r
@@ -228,7 +232,7 @@ export class BtRegistration extends Page {
       ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}`)}
       ${writable
         ? html`<details class="no-print"><summary>Plan ändern ab Datum</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/lunch/registrations/${r.id}/plans`, { gueltig_ab: this.validFrom, wochenplan: this.plan }), 'Neuer Plan gespeichert.') }}>
+            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(async () => { checkPlan(this.plan, y.zeiten_je_tag, y.essenstage); await api.post(`/internal/lunch/registrations/${r.id}/plans`, { gueltig_ab: this.validFrom, wochenplan: this.plan }) }, 'Neuer Plan gespeichert.') }}>
               <fv-feld label="Gültig ab" type="date" required .value=${this.validFrom} .error=${this.fe('gueltig_ab')} @input=${(e: Event) => (this.validFrom = val(e))}></fv-feld>
               <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${this.actionError?.fields ?? {}}></bt-wochenplan>
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Plan speichern</button></p>
@@ -284,6 +288,7 @@ export class BtLunchEntry extends Page {
   private async save() {
     let id = ''
     const ok = await this.act(async () => {
+      checkPlan(this.plan, this.y!.zeiten_je_tag, this.y!.essenstage)
       id = (await api.post<{ id: string }>(`/internal/lunch/school-years/${this.y!.id}/registrations`, {
         vorgang: this.key, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: 0,
       })).id

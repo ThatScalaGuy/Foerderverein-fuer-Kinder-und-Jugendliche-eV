@@ -49,16 +49,19 @@ export function missing(e: Entry, part: 'kind' | 'kontakte'): Record<string, str
 
 const val = (ev: Event) => (ev.target as HTMLInputElement).value
 
-/** bt-kontakte edits one part (section) of an entry in place: "kind" or "kontakte". */
+/** bt-kontakte edits one part (section) of an entry in place: "kind" or "kontakte".
+ * The optional second contact and the remark stay closed behind text buttons until they are used. */
 export class BtContacts extends LightElement {
-  static properties = { data: { attribute: false }, errors: { attribute: false }, section: {} }
+  static properties = { data: { attribute: false }, errors: { attribute: false }, section: {}, remark: { state: true } }
   declare data: Entry
   declare errors: Record<string, string>
   declare section: 'kind' | 'kontakte'
+  declare remark: boolean
   constructor() {
     super()
     this.errors = {}
     this.section = 'kind'
+    this.remark = false
   }
   private err(k: string) {
     return fieldText(this.errors[k], k)
@@ -69,33 +72,47 @@ export class BtContacts extends LightElement {
       return html`<fieldset>
         <legend>Kind</legend>
         <div class="row">
-          <fv-feld label="Vorname" required autocomplete="off" .value=${d.kind.vorname} .error=${this.err('kind.vorname')} @input=${(e: Event) => (d.kind.vorname = val(e))}></fv-feld>
-          <fv-feld label="Nachname" required autocomplete="off" .value=${d.kind.nachname} .error=${this.err('kind.nachname')} @input=${(e: Event) => (d.kind.nachname = val(e))}></fv-feld>
+          <fv-feld label="Vorname" required autocomplete="off" maxlength="100" .value=${d.kind.vorname} .error=${this.err('kind.vorname')} @input=${(e: Event) => (d.kind.vorname = val(e))}></fv-feld>
+          <fv-feld label="Nachname" required autocomplete="off" maxlength="100" .value=${d.kind.nachname} .error=${this.err('kind.nachname')} @input=${(e: Event) => (d.kind.nachname = val(e))}></fv-feld>
         </div>
-        <fv-feld label="Klasse" required hint="zum Beispiel 2b" .value=${d.kind.klasse} .error=${this.err('kind.klasse')} @input=${(e: Event) => (d.kind.klasse = val(e))}></fv-feld>
+        <fv-feld label="Klasse" required maxlength="20" hint="zum Beispiel 2b" .value=${d.kind.klasse} .error=${this.err('kind.klasse')} @input=${(e: Event) => (d.kind.klasse = val(e))}></fv-feld>
       </fieldset>`
     }
-    if (d.kontakte.length < 2) d.kontakte.push({ name: '', telefon: '' })
     const [a, b] = d.kontakte
+    const showRemark = this.remark || !!d.bemerkung || !!this.errors['bemerkung']
     return html`<fieldset>
         <legend>Erster Kontakt</legend>
         <p class="hint">An diese E-Mail-Adresse geht die Bestätigung.</p>
-        <fv-feld label="Name" required autocomplete="name" .value=${a.name} .error=${this.err('kontakte.0.name')} @input=${(e: Event) => (a.name = val(e))}></fv-feld>
+        <fv-feld label="Name" required autocomplete="name" maxlength="200" .value=${a.name} .error=${this.err('kontakte.0.name')} @input=${(e: Event) => (a.name = val(e))}></fv-feld>
         <div class="row">
-          <fv-feld label="Telefon" type="tel" required autocomplete="tel" .value=${a.telefon} .error=${this.err('kontakte.0.telefon')} @input=${(e: Event) => (a.telefon = val(e))}></fv-feld>
-          <fv-feld label="E-Mail" type="email" required autocomplete="email" .value=${a.email ?? ''} .error=${this.err('kontakte.0.email')} @input=${(e: Event) => (a.email = val(e))}></fv-feld>
+          <fv-feld label="Telefon" type="tel" required autocomplete="tel" maxlength="50" .value=${a.telefon} .error=${this.err('kontakte.0.telefon')} @input=${(e: Event) => (a.telefon = val(e))}></fv-feld>
+          <fv-feld label="E-Mail" type="email" required autocomplete="email" maxlength="200" .value=${a.email ?? ''} .error=${this.err('kontakte.0.email')} @input=${(e: Event) => (a.email = val(e))}></fv-feld>
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Zweiter Kontakt (freiwillig)</legend>
-        <div class="row">
-          <fv-feld label="Name" .value=${b.name} .error=${this.err('kontakte.1.name')} @input=${(e: Event) => (b.name = val(e))}></fv-feld>
-          <fv-feld label="Telefon" type="tel" .value=${b.telefon} .error=${this.err('kontakte.1.telefon')} @input=${(e: Event) => (b.telefon = val(e))}></fv-feld>
-        </div>
-      </fieldset>
-      <fv-feld label="Bemerkung" type="textarea" maxlength="300" hint="Höchstens 300 Zeichen. Bitte keine Angaben zur Gesundheit." .value=${d.bemerkung} .error=${this.err('bemerkung')}
-        @input=${(e: Event) => (d.bemerkung = val(e))}></fv-feld>`
+      ${b
+        ? html`<fieldset>
+            <legend>Zweiter Kontakt (freiwillig)</legend>
+            <div class="row">
+              <fv-feld label="Name" maxlength="200" .value=${b.name} .error=${this.err('kontakte.1.name')} @input=${(e: Event) => (b.name = val(e))}></fv-feld>
+              <fv-feld label="Telefon" type="tel" maxlength="50" .value=${b.telefon} .error=${this.err('kontakte.1.telefon')} @input=${(e: Event) => (b.telefon = val(e))}></fv-feld>
+            </div>
+            <button type="button" class="link" @click=${() => { d.kontakte.splice(1); this.requestUpdate() }}>Zweiten Kontakt entfernen</button>
+          </fieldset>`
+        : html`<p><button type="button" class="link" @click=${() => { d.kontakte.push({ name: '', telefon: '' }); this.requestUpdate() }}>Zweiten Kontakt hinzufügen</button></p>`}
+      ${showRemark
+        ? html`<fv-feld label="Bemerkung (freiwillig)" type="textarea" maxlength="300" hint=${`${d.bemerkung.length} von 300 Zeichen. Bitte keine Angaben zur Gesundheit.`}
+            .value=${d.bemerkung} .error=${this.err('bemerkung')} @input=${(e: Event) => { d.bemerkung = val(e); this.requestUpdate() }}></fv-feld>`
+        : html`<p><button type="button" class="link" @click=${() => (this.remark = true)}>Bemerkung hinzufügen</button></p>`}`
   }
+}
+
+/** contactSummary is the one-line summary of the contact section. */
+export function contactSummary(e: Entry): string {
+  const [a, b] = e.kontakte
+  const parts = [[a.name, a.telefon, a.email].filter(Boolean).join(', ')]
+  if (b && (b.name || b.telefon)) parts.push(`Zweiter Kontakt: ${[b.name, b.telefon].filter(Boolean).join(', ')}`)
+  if (e.bemerkung) parts.push(`Bemerkung: ${e.bemerkung}`)
+  return parts.join(' · ')
 }
 
 /** summary shows the entry on the review step. */
