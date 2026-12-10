@@ -1,0 +1,8 @@
+.git
+bin
+data
+docs
+**/node_modules
+web/test-results
+web/playwright-report
+test-results
