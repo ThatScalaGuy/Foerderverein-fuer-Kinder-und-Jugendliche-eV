@@ -111,3 +111,28 @@ func migrateConfirm(app core.App) error {
 	schema.Index(bookings, true, "confirm_hash", "confirm_hash != ''")
 	return app.Save(bookings)
 }
+
+// migrateTariffs adds tariffs, homework days and the member answer (D33).
+func migrateTariffs(app core.App) error {
+	years, err := app.FindCollectionByNameOrId("school_years")
+	if err != nil {
+		return err
+	}
+	years.Fields.Add(schema.JSON("pricing"), schema.JSON("homework_days"))
+	regs, err := app.FindCollectionByNameOrId("lunch_registrations")
+	if err != nil {
+		return err
+	}
+	regs.Fields.Add(&core.SelectField{Name: "member", Values: []string{"yes", "no"}, MaxSelect: 1})
+	plans, err := app.FindCollectionByNameOrId("lunch_plans")
+	if err != nil {
+		return err
+	}
+	for _, d := range []string{"mo", "tu", "we", "th", "fr"} {
+		plans.Fields.Add(schema.Bool(d + "_homework"))
+	}
+	plans.Fields.Add(schema.Text("tariff"),
+		&core.NumberField{Name: "tariff_cents", OnlyInt: true, Min: ptr(0)},
+		&core.NumberField{Name: "meal_cents", OnlyInt: true, Min: ptr(0)})
+	return schema.Save(app, years, regs, plans)
+}

@@ -28,6 +28,8 @@ const (
 var (
 	team = []string{RoleTeam, RoleLead}
 	lead = []string{RoleLead}
+	// teamOrOps may read school years: the operations group sets their tariffs.
+	teamOrOps = []string{RoleTeam, RoleLead, RoleOps}
 )
 
 // Data types for retention. Opening a school year or holiday period requires their period.
@@ -75,7 +77,7 @@ func Definition() app.Definition {
 		Roles:        []string{RoleTeam, RoleLead, RoleOps},
 		ContentRoles: lead,
 		OpsRoles:     []string{RoleOps},
-		Migrations:   []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}, {Name: "0005_care_confirm.go", Up: migrateConfirm}},
+		Migrations:   []app.Migration{{Name: "0002_care.go", Up: migrateCollections}, {Name: "0003_care_reminders.go", Up: migrateReminders}, {Name: "0004_care_closed_days.go", Up: migrateClosedDays}, {Name: "0005_care_confirm.go", Up: migrateConfirm}, {Name: "0006_care_tariffs.go", Up: migrateTariffs}},
 		UI:           careui.Files(),
 		Templates:    templates,
 		TextKeys:     []string{TextPrivacy, TextLunchNotice, TextHolidayNotice},

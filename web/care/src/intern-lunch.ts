@@ -9,7 +9,7 @@ import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
-import { planSummary, mealLabel, checkPlan, currentPlan, type Plan } from './plan'
+import { planSummary, mealLabel, checkPlan, currentPlan, euro, quote, quoteText, type Plan, type Quote } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
 import { keyed } from 'lit/directives/keyed.js'
 import { live } from 'lit/directives/live.js'
@@ -72,6 +72,7 @@ export class BtSchoolYear extends Page {
   closed: string[] = []
   addClosed = ''
   mealDays = new Set<string>()
+  homeworkDays = new Set<string>()
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
   async load() {
@@ -84,6 +85,7 @@ export class BtSchoolYear extends Page {
     this.adding = {}
     this.closed = [...y.schliesstage].sort()
     this.mealDays = new Set(y.essenstage)
+    this.homeworkDays = new Set(y.hausaufgaben_tage)
   }
   hasData() {
     return !!this.y
@@ -93,7 +95,7 @@ export class BtSchoolYear extends Page {
     for (const [wd] of weekdays) if (this.times[wd].length) ends[wd] = this.times[wd]
     return this.act(() => api.patch(`/internal/lunch/school-years/${this.y!.id}`, {
       bezeichnung: this.f.bezeichnung, beginn: this.f.beginn, ende: this.f.ende, hinweis: this.f.hinweis,
-      anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays], erinnerung: this.reminder,
+      anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays], hausaufgaben_tage: [...this.homeworkDays], erinnerung: this.reminder,
       schliesstage: this.closed,
     }), 'Gespeichert.')
   }
@@ -129,7 +131,7 @@ export class BtSchoolYear extends Page {
               <fv-feld label="Anmeldung ab" type="datetime-local" .value=${this.f.von} @input=${inp('von')}></fv-feld>
               <fv-feld label="Anmeldung bis" type="datetime-local" .value=${this.f.bis} .error=${this.fe('anmeldung_bis')} @input=${inp('bis')}></fv-feld>
             </div>
-            <fieldset><legend>Endzeiten je Wochentag und Essenstage</legend>
+            <fieldset><legend>Endzeiten, Essen und Hausaufgaben je Wochentag</legend>
               ${weekdays.map(([wd, name]) => html`<div class="weekday-row">
                 <strong>${name}</strong>
                 <div>
@@ -143,6 +145,7 @@ export class BtSchoolYear extends Page {
                       @input=${(e: Event) => (this.adding[wd] = val(e))} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.addTime(wd) } }} /></label>
                     <button type="button" aria-label=${`Endzeit am ${name} hinzufügen`} @click=${() => this.addTime(wd)}>Hinzufügen</button>
                     <label class="check"><input type="checkbox" .checked=${this.mealDays.has(wd)} @change=${(e: Event) => ((e.target as HTMLInputElement).checked ? this.mealDays.add(wd) : this.mealDays.delete(wd))} /><span>Mittagessen am ${name}</span></label>
+                    <label class="check"><input type="checkbox" .checked=${this.homeworkDays.has(wd)} @change=${(e: Event) => ((e.target as HTMLInputElement).checked ? this.homeworkDays.add(wd) : this.homeworkDays.delete(wd))} /><span>Hausaufgaben am ${name}</span></label>
                   </div>
                 </div>
               </div>`)}
@@ -164,11 +167,22 @@ export class BtSchoolYear extends Page {
               ${this.fe('schliesstage') ? html`<p class="error-text">${this.fe('schliesstage')}</p>` : nothing}
             </fieldset>
             ${reminderFields(this.reminder, this.groups, (k) => this.fe(k))}
+            ${tariffInfo(y)}
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p>
           </form>`
         : html`<dl class="details"><dt>Zeitraum</dt><dd>${day(y.beginn)} bis ${day(y.ende)}</dd>
-            ${weekdays.map(([wd, name]) => html`<dt>${name}</dt><dd>${(y.zeiten_je_tag[wd] ?? []).join(', ') || 'keine Betreuung'}${y.essenstage.includes(wd) ? ', mit Essen' : ''}</dd>`)}</dl>`}`
+            ${weekdays.map(([wd, name]) => html`<dt>${name}</dt><dd>${(y.zeiten_je_tag[wd] ?? []).join(', ') || 'keine Betreuung'}${y.essenstage.includes(wd) ? ', mit Essen' : ''}${y.hausaufgaben_tage.includes(wd) ? ', mit Hausaufgaben' : ''}</dd>`)}</dl>
+          ${tariffInfo(y)}`}`
   }
+}
+
+/** tariffInfo shows the tariffs read-only. Only the operations group changes them, on its own page. */
+function tariffInfo(y: Year) {
+  const p = y.preise
+  if (p.tarife.length === 0) return html`<p class="hint">Für dieses Schuljahr sind keine Tarife hinterlegt. Das Formular zeigt dann keinen Tarif. Tarife pflegt der Betrieb.</p>`
+  return html`<h3>Tarife</h3><p class="hint">Gepflegt vom Betrieb. Ein langer Tag endet nach ${p.kurz_bis} Uhr.</p>
+    <ul>${p.tarife.map((t) => html`<li>${t.name}: bis ${t.tage} Tage, davon ${t.lange_tage} lang, ${euro(t.preis_cent)} im Monat</li>`)}</ul>
+    <p class="hint">Aufpreis Nichtmitglieder ${euro(p.aufpreis_nichtmitglied_cent)} · Essen ${euro(p.essen_je_tag_cent)} je Essenstag im Monat</p>`
 }
 
 interface RegRow {
@@ -346,7 +360,15 @@ interface RegDetail extends Entry {
   quelle: string
   eingang: string
   schuljahr: Year
-  plaene: { id: string; gueltig_ab: string; wochenplan: Plan; erfasst_von: string }[]
+  mitglied?: string
+  plaene: { id: string; gueltig_ab: string; wochenplan: Plan; erfasst_von: string; tarif?: Quote }[]
+}
+
+/** quoteLine shows the live tariff of a plan in staff forms. */
+function quoteLine(plan: Plan, y: Year, member: boolean) {
+  const q = quote(plan, y.preise, member)
+  if (q === undefined || !Object.values(plan).some((d) => d.ende)) return nothing
+  return html`<p class="hint" role="status">${q ? quoteText(q) : 'Kein Tarif passt zu dieser Auswahl.'}</p>`
 }
 
 export class BtRegistration extends Page {
@@ -378,11 +400,12 @@ export class BtRegistration extends Page {
       <div class="detail-grid"><div>
       <section><h2>Angaben</h2>
         <dl class="details"><dt>Schuljahr</dt><dd>${y.bezeichnung}</dd><dt>Beginn</dt><dd>${day(r.beginn)}</dd>
-          ${r.beendet_zum ? html`<dt>Letzter Tag</dt><dd>${day(r.beendet_zum)}</dd>` : nothing}</dl>
+          ${r.beendet_zum ? html`<dt>Letzter Tag</dt><dd>${day(r.beendet_zum)}</dd>` : nothing}
+          ${r.mitglied ? html`<dt>Mitglied im Förderverein</dt><dd>${r.mitglied === 'ja' ? 'Ja' : 'Nein'}</dd>` : nothing}</dl>
         ${entrySummary(r)}</section>
       <section>
       <h2>Wochenpläne</h2>
-      ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}`)}
+      ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}${p.tarif ? html`<p>${quoteText(p.tarif)}</p>` : nothing}`)}
       </section></div>
       ${writable
         ? html`<aside class="action-panel no-print" aria-label="Aktionen">
@@ -402,7 +425,10 @@ export class BtRegistration extends Page {
       <fv-dialog id="plan" heading="Plan ändern ab Datum">
         ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.savePlan() }}>
           <fv-feld label="Gültig ab" type="date" required .value=${this.validFrom} .error=${this.fe('gueltig_ab')} @input=${(e: Event) => (this.validFrom = val(e))}></fv-feld>
-          <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${this.actionError?.fields ?? {}}></bt-wochenplan>
+          <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .homeworkDays=${y.hausaufgaben_tage} .pricing=${y.preise}
+            .errors=${this.actionError?.fields ?? {}} @plan-change=${() => this.requestUpdate()}></bt-wochenplan>
+          ${quoteLine(this.plan, y, r.mitglied === 'ja')}
+          ${y.preise.tarife.length && !r.mitglied ? html`<p class="hint">Bei dieser Anmeldung fehlt die Angabe zur Mitgliedschaft. Der Tarif gilt dann mit Aufpreis.</p>` : nothing}
           <p class="buttons"><button class="primary" ?disabled=${this.busy}>Plan speichern</button><button type="button" @click=${() => this.closeDialog('plan')}>Abbrechen</button></p>
         </form>`)}
       </fv-dialog>
@@ -453,6 +479,7 @@ export class BtLunchEntry extends Page {
   entry: Entry = emptyEntry()
   plan: Plan = {}
   start = ''
+  member: boolean | null = null
   key = crypto.randomUUID()
   async load() {
     this.y = await api.get<Year>(`/internal/lunch/school-years/${this.slug}`)
@@ -469,7 +496,16 @@ export class BtLunchEntry extends Page {
         <bt-kontakte section="kind" .data=${this.entry} .errors=${errs}></bt-kontakte>
         <bt-kontakte section="kontakte" .data=${this.entry} .errors=${errs}></bt-kontakte>
         <fv-feld label="Erster Betreuungstag" type="date" required .value=${this.start} .error=${this.fe('beginn')} @input=${(e: Event) => (this.start = val(e))}></fv-feld>
-        <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${errs}></bt-wochenplan>
+        <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .homeworkDays=${y.hausaufgaben_tage} .pricing=${y.preise}
+          .errors=${errs} @plan-change=${() => this.requestUpdate()}></bt-wochenplan>
+        ${y.preise.tarife.length
+          ? html`<fv-chips label="Mitglied im Förderverein?" required .value=${this.member === null ? '' : this.member ? 'ja' : 'nein'}
+              .options=${[{ value: 'ja', label: 'Ja' }, { value: 'nein', label: 'Nein' }]}
+              .hint=${y.preise.aufpreis_nichtmitglied_cent ? `Nichtmitglieder zahlen ${euro(y.preise.aufpreis_nichtmitglied_cent)} mehr im Monat.` : ''}
+              .error=${errs['mitglied'] ? 'Bitte Ja oder Nein wählen.' : ''}
+              @change=${(e: Event) => { this.member = (e.currentTarget as HTMLElement & { value: string }).value === 'ja'; this.requestUpdate() }}></fv-chips>
+            ${quoteLine(this.plan, y, this.member ?? true)}`
+          : nothing}
         <p class="buttons"><button class="primary" ?disabled=${this.busy}>Anmeldung speichern</button></p>
       </form>`
   }
@@ -479,6 +515,7 @@ export class BtLunchEntry extends Page {
       checkPlan(this.plan, this.y!.zeiten_je_tag, this.y!.essenstage)
       id = (await api.post<{ id: string }>(`/internal/lunch/school-years/${this.y!.id}/registrations`, {
         vorgang: this.key, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: 0,
+        mitglied: this.y!.preise.tarife.length ? this.member : undefined,
       })).id
     }, '', false)
     if (ok) navigate(`/internal/lunch/${this.slug}/registrations/${id}`)
@@ -492,6 +529,7 @@ interface Participant {
   klasse: string
   ende: string
   essen: string
+  hausaufgaben?: boolean
   telefon: string
 }
 interface Meals {
@@ -522,13 +560,13 @@ export class BtDayList extends Page {
       ${d.essen.geschlossen ? html`<fv-meldung kind="info">Schließtag: An diesem Tag findet keine Betreuung statt.</fv-meldung>` : nothing}
       <p><strong>${d.teilnehmer.length} Kinder</strong> · Essen: ${d.essen.vegetarisch} vegetarisch, ${d.essen.nicht_vegetarisch} nicht vegetarisch</p>
       <div class="table-frame"><table>
-        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Essen</th><th>Telefon</th><th>Anwesend</th></tr></thead>
+        <thead><tr><th>Ende</th><th>Kind</th><th>Klasse</th><th>Essen</th><th>Hausaufgaben</th><th>Telefon</th><th>Anwesend</th></tr></thead>
         <tbody>${d.teilnehmer.length === 0
-          ? html`<tr><td colspan="6">An diesem Tag ist kein Kind angemeldet.</td></tr>`
+          ? html`<tr><td colspan="7">An diesem Tag ist kein Kind angemeldet.</td></tr>`
           : d.teilnehmer.map((p) => {
               const head = p.ende !== lastEnd
               lastEnd = p.ende
-              return html`<tr class=${head ? 'group' : ''}><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${mealLabel(p.essen)}</td><td>${p.telefon}</td><td>☐</td></tr>`
+              return html`<tr class=${head ? 'group' : ''}><td>${head ? `${p.ende} Uhr` : ''}</td><td>${p.nachname}, ${p.vorname}</td><td>${p.klasse}</td><td>${mealLabel(p.essen)}</td><td>${p.hausaufgaben ? 'ja' : ''}</td><td>${p.telefon}</td><td>☐</td></tr>`
             })}</tbody>
       </table></div>
       <p class="buttons no-print">

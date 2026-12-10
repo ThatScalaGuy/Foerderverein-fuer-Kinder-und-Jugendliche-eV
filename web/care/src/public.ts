@@ -6,7 +6,7 @@ import { SectionForm, type SectionDef } from '../../ui/src/sections'
 import { navigate } from '../../ui/src/router'
 import { day, instant, today, weekdayDay } from '../../ui/src/format'
 import { contactSummary, emptyEntry, entryBody, missing, type Entry } from './entry'
-import { choiceErrors, choiceSummary, commonPick, mealsSummary, planErrors, shortDay, timesSummary, type Choice, type Offer, type Plan, type Day } from './plan'
+import { choiceErrors, choiceSummary, commonPick, euro, homeworkSummary, mealsSummary, planErrors, quote, quoteText, shortDay, timesSummary, type Choice, type Offer, type Plan, type Pricing, type Day } from './plan'
 
 interface Text {
   fassung: number
@@ -29,6 +29,8 @@ interface Year extends Period {
   ende: string
   zeiten: Record<string, string[]>
   essenstage: string[]
+  hausaufgaben_tage: string[]
+  preise: Pricing
 }
 interface Holiday extends Period {
   zeiten: string[]
@@ -111,6 +113,8 @@ class BtLunchForm extends SectionForm {
   entry: Entry = emptyEntry()
   plan: Plan = {}
   start = ''
+  /** member is the answer to "Mitglied im Förderverein?"; null until chosen. Only asked when the year has tariffs. */
+  member: boolean | null = null
   done = false
   word = 'Die Anmeldung'
   submitLabel = 'Verbindlich anmelden'
@@ -128,28 +132,59 @@ class BtLunchForm extends SectionForm {
   private get offer(): Offer {
     return { times: this.year!.zeiten, mealDays: this.year!.essenstage }
   }
+  private get priced() {
+    return this.year!.preise.tarife.length > 0
+  }
+  /** tariffLine is the sticky line under the plan: the tariff and the monthly amount, updated with each click. */
+  private tariffLine(): string | undefined {
+    if (!this.priced) return undefined
+    if (!Object.values(this.plan).some((d) => d.ende)) return 'Noch kein Tag gewählt'
+    const q = quote(this.plan, this.year!.preise, this.member ?? true)
+    if (!q) return 'Kein Tarif passt zu dieser Auswahl'
+    return `${quoteText(q)}${this.member === null && this.year!.preise.aufpreis_nichtmitglied_cent ? ' (Mitgliedspreis)' : ''}`
+  }
   sections(): SectionDef[] {
     const y = this.year!
+    const pricing = y.preise
     return [
       {
-        id: 'zeiten', title: 'Betreuungstage und Zeiten', prefixes: [/^wochenplan(\.[a-z]+\.ende)?$/, 'beginn'],
+        id: 'zeiten', title: 'Betreuungstage und Zeiten', prefixes: [/^wochenplan(\.[a-z]+\.(ende|hausaufgaben))?$/, 'beginn', 'mitglied'],
         validate: () => {
           const f = planErrors(this.plan, this.offer, 'zeiten')
           if (!this.start || this.start < y.beginn || this.start > y.ende) f['beginn'] = 'ausserhalb'
+          if (this.priced && this.member === null) f['mitglied'] = 'pflicht'
+          if (!f['wochenplan'] && quote(this.plan, pricing, true) === null) f['wochenplan'] = 'kein_tarif'
           return f
         },
-        summary: () => `${timesSummary(this.plan)}, ab ${day(this.start)}`,
-        body: () => html`<bt-wochenplan show="zeiten" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>
+        summary: () => {
+          const q = quote(this.plan, pricing, this.member ?? true)
+          return [`${timesSummary(this.plan)}, ab ${day(this.start)}`, homeworkSummary(this.plan), q ? `Tarif ${q.name}` : ''].filter(Boolean).join(' · ')
+        },
+        status: this.priced ? () => this.tariffLine()! : undefined,
+        body: () => html`<bt-wochenplan show="zeiten" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .homeworkDays=${y.hausaufgaben_tage} .pricing=${pricing} .errors=${this.errors}
+            @plan-change=${() => this.requestUpdate()}></bt-wochenplan>
           <fv-feld label="Erster Betreuungstag" type="date" required .min=${y.beginn} .max=${y.ende} .value=${this.start}
             hint=${this.start === y.beginn ? 'Vorbelegt: erster Schultag' : 'Vorbelegt: heute'}
             .error=${this.errors['beginn'] ? `Der erste Betreuungstag muss im Schuljahr liegen (${day(y.beginn)} bis ${day(y.ende)}).` : ''}
-            @input=${(e: Event) => (this.start = (e.target as HTMLInputElement).value)}></fv-feld>`,
+            @input=${(e: Event) => (this.start = (e.target as HTMLInputElement).value)}></fv-feld>
+          ${this.priced
+            ? html`<fv-chips label="Mitglied im Förderverein?" required .value=${this.member === null ? '' : this.member ? 'ja' : 'nein'}
+                .options=${[{ value: 'ja', label: 'Ja' }, { value: 'nein', label: 'Nein' }]}
+                .hint=${pricing.aufpreis_nichtmitglied_cent ? `Nichtmitglieder zahlen ${euro(pricing.aufpreis_nichtmitglied_cent)} mehr im Monat.` : ''}
+                .error=${this.errors['mitglied'] ? 'Bitte Ja oder Nein wählen.' : ''}
+                @change=${(e: Event) => { this.member = (e.currentTarget as HTMLElement & { value: string }).value === 'ja'; this.requestUpdate() }}></fv-chips>`
+            : nothing}`,
       },
       {
         id: 'essen', title: 'Mittagessen', prefixes: [/^wochenplan\.[a-z]+\.essen$/],
         validate: () => planErrors(this.plan, this.offer, 'essen'),
-        summary: () => mealsSummary(this.plan, this.offer),
-        body: () => html`<bt-wochenplan show="essen" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .errors=${this.errors}></bt-wochenplan>`,
+        summary: () => {
+          const q = quote(this.plan, pricing, this.member ?? true)
+          return [mealsSummary(this.plan, this.offer), q ? quoteText(q) : ''].filter(Boolean).join(' · ')
+        },
+        status: this.priced ? () => this.tariffLine()! : undefined,
+        body: () => html`<bt-wochenplan show="essen" .plan=${this.plan} .endTimes=${y.zeiten} .mealDays=${y.essenstage} .homeworkDays=${y.hausaufgaben_tage} .pricing=${pricing} .errors=${this.errors}
+          @plan-change=${() => this.requestUpdate()}></bt-wochenplan>`,
         auto: () => !Object.keys(this.plan).some((wd) => y.essenstage.includes(wd)),
       },
       ...childSections(this),
@@ -157,10 +192,14 @@ class BtLunchForm extends SectionForm {
   }
   async send() {
     await api.post(`/mittag/${encodeURIComponent(this.slug)}/anmeldungen`, {
-      vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
+      vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan,
+      mitglied: this.priced ? this.member : undefined, datenschutz_fassung: this.year!.datenschutz?.fassung ?? 0,
     })
+    this.sent = quote(this.plan, this.year!.preise, this.member ?? true) ?? null
     this.done = true
   }
+  /** sent is the quote at sending, for the result page. */
+  private sent: ReturnType<typeof quote> | null = null
   private another() {
     this.done = false
     this.entry = newChild(this.entry)
@@ -170,7 +209,8 @@ class BtLunchForm extends SectionForm {
     const y = this.year!
     if (this.done)
       return html`<h1>${y.bezeichnung}</h1><div class="result"><h2>Anmeldung eingegangen</h2>
-          <p>Die Anmeldung für ${this.entry.kind.vorname} ist eingegangen. Sie erhalten eine Bestätigung per E-Mail. Die Betreuungsleitung prüft die Anmeldung und meldet sich.</p></div>
+          <p>Die Anmeldung für ${this.entry.kind.vorname} ist eingegangen. Sie erhalten eine Bestätigung per E-Mail. Die Betreuungsleitung prüft die Anmeldung und meldet sich.</p>
+          ${this.sent ? html`<p>${quoteText(this.sent)}. Die Beträge sind eine Information, abgerechnet wird außerhalb dieses Formulars.</p>` : nothing}</div>
           <p class="buttons"><button type="button" class="primary" @click=${() => this.another()}>Weiteres Kind anmelden</button> <a href="/">Zur Übersicht</a></p>`
     if (!y.offen) return closed(y)
     return html`<h1>${y.bezeichnung}</h1>

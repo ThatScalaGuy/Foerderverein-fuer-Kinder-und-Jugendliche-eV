@@ -1,6 +1,7 @@
 package care
 
 import (
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -54,6 +55,7 @@ type periodBody struct {
 	Ends      *string              `json:"ende"`
 	LunchEnds *map[string][]string `json:"zeiten_je_tag"`
 	MealDays  *[]string            `json:"essenstage"`
+	Homework  *[]string            `json:"hausaufgaben_tage"`
 	Closed    *[]string            `json:"schliesstage"`
 	Ends2     *[]string            `json:"zeiten"`
 	Waitlist  *bool                `json:"warteliste"`
@@ -114,6 +116,12 @@ func (b periodBody) apply(a core.App, r *core.Record, isYear bool) ([]string, er
 				f.If(!strings.Contains("mo tu we th fr", wd) || len(wd) != 2, "essenstage", "ungueltig")
 			}
 			set("meal_days", *b.MealDays)
+		}
+		if b.Homework != nil {
+			for _, wd := range *b.Homework {
+				f.If(!strings.Contains("mo tu we th fr", wd) || len(wd) != 2, "hausaufgaben_tage", "ungueltig")
+			}
+			set("homework_days", *b.Homework)
 		}
 		if b.Closed != nil {
 			days := slices.Clone(*b.Closed)
@@ -208,6 +216,7 @@ func yearJSON(y *core.Record) map[string]any {
 	m["zeiten_je_tag"], m["essenstage"] = lunch.EndTimes(y), lunch.MealDays(y)
 	m["erinnerung"] = reminderJSON(y)
 	m["schliesstage"] = lunch.ClosedDays(y)
+	m["hausaufgaben_tage"], m["preise"] = lunch.HomeworkDays(y), lunch.PricingOf(y)
 	return m
 }
 
@@ -297,7 +306,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	})
 
 	// --- lunch: school years
-	in.GET("/lunch/school-years", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/school-years", teamOrOps, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("school_years", "id != ''", "-starts_on", 0, 0)
 		if err != nil {
 			return err
@@ -314,9 +323,37 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		col, _ := s.App.FindCachedCollectionByNameOrId("school_years")
 		return savePeriod(s, e, p, "school_years", core.NewRecord(col), true)
 	})
-	in.GET("/lunch/school-years/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/school-years/{id}", teamOrOps, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
+			return err
+		}
+		return e.JSON(200, yearJSON(y))
+	})
+	// Tariffs and prices belong to the operations group only (D33).
+	in.PUT("/lunch/school-years/{id}/pricing", []string{RoleOps}, func(e *core.RequestEvent, p *access.Person) error {
+		y, err := yearFor(s, e.Request.PathValue("id"), p)
+		if err != nil {
+			return err
+		}
+		if !period.Writable(y) {
+			return web.Closed("Das Schuljahr ist archiviert.")
+		}
+		var b lunch.Pricing
+		if err := web.Read(e, &b); err != nil {
+			return err
+		}
+		for i := range b.Tariffs {
+			b.Tariffs[i].Name = strings.TrimSpace(b.Tariffs[i].Name)
+		}
+		if err := b.Validate(); err != nil {
+			return err
+		}
+		y.Set("pricing", b)
+		if err := s.App.Save(y); err != nil {
+			return err
+		}
+		if err := audit.Log(s.App, p, "tarife_geaendert", "school_years", y.Id, "pricing"); err != nil {
 			return err
 		}
 		return e.JSON(200, yearJSON(y))
@@ -383,6 +420,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		m["schuljahr"] = yearJSON(y)
 		m["status"] = lunch.StatusAPI[r.GetString("status")]
 		m["beginn"], m["beendet_zum"] = r.GetString("starts_on"), r.GetString("ended_on")
+		m["mitglied"] = lunch.MemberAPI(r)
 		plans, _ := s.App.FindRecordsByFilter("lunch_plans", "registration = {:r}", "valid_from", 0, 0, dbx.Params{"r": r.Id})
 		var ps []map[string]any
 		for _, pl := range plans {
@@ -512,11 +550,11 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 			}
 			rows := [][]any{}
 			for _, x := range list {
-				rows = append(rows, []any{x.End, x.LastName, x.FirstName, x.Class, x.Meal, x.Phone})
+				rows = append(rows, []any{x.End, x.LastName, x.FirstName, x.Class, x.Meal, yesNo(x.Homework), x.Phone})
 			}
 			rows = append(rows, []any{}, []any{stamp})
 			_ = audit.Log(s.App, p, "export_tagesliste", "school_years", y.Id)
-			return xlsx.Send(e, "mittag-tagesliste-"+date+".xlsx", "Tagesliste", []string{"Ende", "Nachname", "Vorname", "Klasse", "Essen", "Telefon"}, rows)
+			return xlsx.Send(e, "mittag-tagesliste-"+date+".xlsx", "Tagesliste", []string{"Ende", "Nachname", "Vorname", "Klasse", "Essen", "Hausaufgaben", "Telefon"}, rows)
 		case "meals.xlsx":
 			week, err := lunch.WeekMeals(s.App, y.Id, date)
 			if err != nil {
@@ -539,22 +577,30 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 			}
 			rows := [][]any{}
 			for _, r := range list {
-				row := []any{r.LastName, r.FirstName, r.Class, r.Status, r.Start, r.Ended, r.Contact, r.Email, r.Phone}
+				row := []any{r.LastName, r.FirstName, r.Class, r.Status, r.Start, r.Ended, r.Contact, r.Email, r.Phone, r.Member}
+				tariff, tariffEuro, mealEuro := "", "", ""
+				if q, ok := r.Plan["tarif"].(lunch.Quote); ok {
+					tariff, tariffEuro, mealEuro = q.Tariff, euro(q.TariffCents), euro(q.MealCents)
+				}
+				row = append(row, tariff, tariffEuro, mealEuro)
 				for _, wd := range clock.Weekdays {
-					end, meal := "", ""
+					end, meal, homework := "", "", ""
 					if r.Plan != nil {
 						if day, ok := r.Plan["wochenplan"].(lunch.Plan)[wd]; ok {
-							end, meal = day.End, day.Meal
+							end, meal, homework = day.End, day.Meal, yesNo(day.Homework)
 						}
 					}
-					row = append(row, end, meal)
+					row = append(row, end, meal, homework)
 				}
 				rows = append(rows, row)
 			}
 			rows = append(rows, []any{}, []any{stamp})
 			_ = audit.Log(s.App, p, "export_anmeldungen", "school_years", y.Id)
-			head := []string{"Nachname", "Vorname", "Klasse", "Status", "Beginn", "Beendet zum", "Kontakt", "E-Mail", "Telefon",
-				"Mo Ende", "Mo Essen", "Di Ende", "Di Essen", "Mi Ende", "Mi Essen", "Do Ende", "Do Essen", "Fr Ende", "Fr Essen"}
+			head := []string{"Nachname", "Vorname", "Klasse", "Status", "Beginn", "Beendet zum", "Kontakt", "E-Mail", "Telefon", "Mitglied",
+				"Tarif", "Tarif Euro im Monat", "Essen Euro im Monat"}
+			for _, wd := range []string{"Mo", "Di", "Mi", "Do", "Fr"} {
+				head = append(head, wd+" Ende", wd+" Essen", wd+" Hausaufgaben")
+			}
 			return xlsx.Send(e, "mittag-anmeldungen-"+y.GetString("slug")+".xlsx", "Anmeldungen", head, rows)
 		}
 		return web.NotFound()
@@ -591,4 +637,16 @@ func correct(s *app.Service, e *core.RequestEvent, p *access.Person, r *core.Rec
 		return err
 	}
 	return e.JSON(200, entry.JSON(r))
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "ja"
+	}
+	return ""
+}
+
+// euro formats cents for the export: "95,00".
+func euro(c int) string {
+	return fmt.Sprintf("%d,%02d", c/100, c%100)
 }

@@ -19,6 +19,7 @@ type Participant struct {
 	Class          string `json:"klasse"`
 	End            string `json:"ende"`
 	Meal           string `json:"essen"`
+	Homework       bool   `json:"hausaufgaben"`
 	Phone          string `json:"telefon"`
 }
 
@@ -63,7 +64,7 @@ func DayList(app core.App, yearID, date string) ([]Participant, error) {
 			continue
 		}
 		out = append(out, Participant{RegistrationID: r.ID, FirstName: r.FirstName, LastName: r.LastName, Class: r.Class,
-			End: end, Meal: mealAPI[plans[0].GetString(wd+"_meal")], Phone: r.Phone})
+			End: end, Meal: mealAPI[plans[0].GetString(wd+"_meal")], Homework: plans[0].GetBool(wd + "_homework"), Phone: r.Phone})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].End != out[j].End {
@@ -135,11 +136,18 @@ type RegistrationRow struct {
 	Email     string         `json:"email"`
 	Phone     string         `json:"telefon"`
 	Status    string         `json:"status"`
+	Member    string         `json:"mitglied,omitempty"` // ja, nein or empty when not asked
 	Start     string         `json:"beginn"`
 	Ended     string         `json:"beendet_zum,omitempty"`
 	Plan      map[string]any `json:"aktueller_plan"`
 	Received  string         `json:"eingang"`
 }
+
+// memberAPI maps the stored member answer to the API.
+var memberAPI = map[string]string{"yes": "ja", "no": "nein"}
+
+// MemberAPI returns the member answer of a registration for the API.
+func MemberAPI(r *core.Record) string { return memberAPI[r.GetString("member")] }
 
 // StatusAPI maps registration states to API values.
 var StatusAPI = map[string]string{"received": "eingegangen", "accepted": "uebernommen", "rejected": "abgelehnt", "ended": "beendet"}
@@ -199,7 +207,7 @@ func Registrations(app core.App, yearID string, f Filter) ([]RegistrationRow, er
 		out = append(out, RegistrationRow{
 			ID: r.Id, FirstName: r.GetString("child_first_name"), LastName: r.GetString("child_last_name"), Class: r.GetString("class"),
 			Contact: r.GetString("contact1_name"), Email: r.GetString("contact1_email"), Phone: r.GetString("contact1_phone"),
-			Status: status, Start: r.GetString("starts_on"), Ended: r.GetString("ended_on"), Plan: plan,
+			Status: status, Member: memberAPI[r.GetString("member")], Start: r.GetString("starts_on"), Ended: r.GetString("ended_on"), Plan: plan,
 			Received: r.GetDateTime("created").Time().Format("2006-01-02T15:04:05Z"),
 		})
 	}

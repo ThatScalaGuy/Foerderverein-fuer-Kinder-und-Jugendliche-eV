@@ -43,8 +43,9 @@ func mealFromAPI(s string) string {
 
 // Day is the plan of one weekday. An empty End means no care on this weekday.
 type Day struct {
-	End  string `json:"ende"`
-	Meal string `json:"essen"`
+	End      string `json:"ende"`
+	Meal     string `json:"essen"`
+	Homework bool   `json:"hausaufgaben,omitempty"`
 }
 
 // Plan maps "mo".."fr" to the plan of that weekday. Missing weekdays have no care.
@@ -53,8 +54,9 @@ type Plan map[string]Day
 // Input is the body of POST /api/v1/mittag/{schuljahr}/anmeldungen.
 type Input struct {
 	entry.Details
-	Start string `json:"beginn"`
-	Plan  Plan   `json:"wochenplan"`
+	Start  string `json:"beginn"`
+	Plan   Plan   `json:"wochenplan"`
+	Member *bool  `json:"mitglied"` // required when the school year has tariffs
 }
 
 // FindYear accepts slug or id.
@@ -99,9 +101,9 @@ func ClosedDays(y *core.Record) []string {
 	return d
 }
 
-// validatePlan checks end times and meals against the school year (E3 to E6).
+// validatePlan checks end times, meals and homework against the school year (E3 to E6).
 func validatePlan(y *core.Record, plan Plan, f web.Fields) {
-	ends, meals := EndTimes(y), MealDays(y)
+	ends, meals, homework, pricing := EndTimes(y), MealDays(y), HomeworkDays(y), PricingOf(y)
 	any := false
 	for wd, d := range plan {
 		if !slices.Contains(clock.Weekdays, wd) {
@@ -111,8 +113,10 @@ func validatePlan(y *core.Record, plan Plan, f web.Fields) {
 		key := "wochenplan." + wd
 		if d.End == "" {
 			f.If(d.Meal != "" && d.Meal != "kein", key+".essen", "ohne_betreuung")
+			f.If(d.Homework, key+".hausaufgaben", "ohne_betreuung")
 			continue
 		}
+		f.If(d.Homework && (!slices.Contains(homework, wd) || !pricing.homeworkFits(d.End)), key+".hausaufgaben", "nicht_moeglich")
 		any = true
 		f.If(!slices.Contains(ends[wd], d.End), key+".ende", "ungueltig")
 		meal := mealFromAPI(d.Meal)
@@ -128,7 +132,15 @@ func validatePlan(y *core.Record, plan Plan, f web.Fields) {
 	}
 }
 
-func storePlan(r *core.Record, plan Plan) {
+// quotePlan prices a plan. It fails with a field error when the year has tariffs and none covers the plan.
+func quotePlan(y *core.Record, plan Plan, member bool, f web.Fields) Quote {
+	q, ok := PricingOf(y).Quote(plan, member)
+	f.If(!ok, "wochenplan", "kein_tarif")
+	return q
+}
+
+// storePlan keeps the tariff with the plan, so a later price change does not rewrite it.
+func storePlan(r *core.Record, plan Plan, q Quote) {
 	for _, wd := range clock.Weekdays {
 		d := plan[wd]
 		r.Set(wd+"_end", d.End)
@@ -137,7 +149,11 @@ func storePlan(r *core.Record, plan Plan) {
 			meal = mealFromAPI(d.Meal)
 		}
 		r.Set(wd+"_meal", meal)
+		r.Set(wd+"_homework", d.End != "" && d.Homework)
 	}
+	r.Set("tariff", q.Tariff)
+	r.Set("tariff_cents", q.TariffCents)
+	r.Set("meal_cents", q.MealCents)
 }
 
 // PlanJSON returns a stored plan in API form.
@@ -145,10 +161,15 @@ func PlanJSON(r *core.Record) map[string]any {
 	plan := Plan{}
 	for _, wd := range clock.Weekdays {
 		if end := r.GetString(wd + "_end"); end != "" {
-			plan[wd] = Day{End: end, Meal: mealAPI[r.GetString(wd+"_meal")]}
+			plan[wd] = Day{End: end, Meal: mealAPI[r.GetString(wd+"_meal")], Homework: r.GetBool(wd + "_homework")}
 		}
 	}
-	return map[string]any{"id": r.Id, "gueltig_ab": r.GetString("valid_from"), "wochenplan": plan, "erfasst_von": r.GetString("entered_by")}
+	m := map[string]any{"id": r.Id, "gueltig_ab": r.GetString("valid_from"), "wochenplan": plan, "erfasst_von": r.GetString("entered_by")}
+	if name := r.GetString("tariff"); name != "" {
+		t, meal := r.GetInt("tariff_cents"), r.GetInt("meal_cents")
+		m["tarif"] = Quote{Tariff: name, TariffCents: t, MealCents: meal, TotalCents: t + meal}
+	}
+	return m
 }
 
 // Result of a registration.
@@ -193,6 +214,9 @@ func (l *Lunch) Register(app core.App, yearKey string, in Input, team *access.Pe
 		f := web.Fields{}
 		f.If(in.Start < y.GetString("starts_on") || in.Start > y.GetString("ends_on"), "beginn", "ausserhalb")
 		validatePlan(y, in.Plan, f)
+		priced := len(PricingOf(y).Tariffs) > 0
+		f.If(priced && in.Member == nil, "mitglied", "pflicht")
+		q := quotePlan(y, in.Plan, in.Member != nil && *in.Member, f)
 		if err := f.Err(); err != nil {
 			return err
 		}
@@ -207,6 +231,9 @@ func (l *Lunch) Register(app core.App, yearKey string, in Input, team *access.Pe
 		r.Set("starts_on", in.Start)
 		r.Set("request_key", in.RequestKey)
 		r.Set("content_hash", hash)
+		if priced {
+			r.Set("member", map[bool]string{true: "yes", false: "no"}[*in.Member])
+		}
 		if err := tx.Save(r); err != nil {
 			return err
 		}
@@ -217,7 +244,7 @@ func (l *Lunch) Register(app core.App, yearKey string, in Input, team *access.Pe
 		p := core.NewRecord(pcol)
 		p.Set("registration", r.Id)
 		p.Set("valid_from", in.Start)
-		storePlan(p, in.Plan)
+		storePlan(p, in.Plan, q)
 		if team != nil {
 			p.Set("entered_by", team.Name)
 		}
@@ -302,6 +329,7 @@ func (l *Lunch) NewPlan(app core.App, id, validFrom string, plan Plan, who *acce
 		f := web.Fields{}
 		f.If(validFrom < r.GetString("starts_on") || validFrom > y.GetString("ends_on"), "gueltig_ab", "ausserhalb")
 		validatePlan(y, plan, f)
+		q := quotePlan(y, plan, r.GetString("member") == "yes", f)
 		if err := f.Err(); err != nil {
 			return err
 		}
@@ -313,7 +341,7 @@ func (l *Lunch) NewPlan(app core.App, id, validFrom string, plan Plan, who *acce
 		p.Set("registration", r.Id)
 		p.Set("valid_from", validFrom)
 		p.Set("entered_by", who.Name)
-		storePlan(p, plan)
+		storePlan(p, plan, q)
 		if err := tx.Save(p); err != nil {
 			return err
 		}

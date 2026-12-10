@@ -237,3 +237,63 @@ func TestLunchOldLinkAfterDeadline(t *testing.T) {
 		t.Fatal("stored", n)
 	}
 }
+
+func TestLunchTariffs(t *testing.T) {
+	f := setupLunch(t)
+	ops := f.env.Login("betrieb", care.RoleOps)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"hausaufgaben_tage": []string{"mo"}}, &f.lead).Expect(t, 200)
+	pricing := map[string]any{"kurz_bis": "14:00", "aufpreis_nichtmitglied_cent": 200, "essen_je_tag_cent": 2500,
+		"tarife": []map[string]any{{"name": "Mini", "tage": 3, "lange_tage": 0, "preis_cent": 5000}, {"name": "Flex", "tage": 2, "lange_tage": 2, "preis_cent": 8000}}}
+	// Only the operations group sets prices.
+	f.env.Do("PUT", "/api/v1/internal/lunch/school-years/"+f.year+"/pricing", pricing, &f.lead).Expect(t, 403)
+	f.env.Do("PUT", "/api/v1/internal/lunch/school-years/"+f.year+"/pricing", pricing, &ops).Expect(t, 200)
+
+	pub := f.env.Do("GET", "/api/v1/mittag/2026-27", nil, nil).Expect(t, 200).JSON(t)
+	if len(pub["preise"].(map[string]any)["tarife"].([]any)) != 2 {
+		t.Fatal(pub["preise"])
+	}
+	body := func(k string, member any, plan map[string]any) map[string]any {
+		b := registration(k, "Anna", nil)
+		b["wochenplan"], b["mitglied"] = plan, member
+		return b
+	}
+	long := map[string]any{"mo": map[string]any{"ende": "16:00", "essen": "vegetarisch", "hausaufgaben": true}}
+	// The member answer is required once tariffs exist.
+	r := f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", body(key(1), nil, long), nil).Expect(t, 422).JSON(t)
+	if r["felder"].(map[string]any)["mitglied"] != "pflicht" {
+		t.Fatal(r)
+	}
+	// Homework only on a homework weekday with a long day.
+	short := map[string]any{"mo": map[string]any{"ende": "14:00", "essen": "kein", "hausaufgaben": true}}
+	r = f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", body(key(2), true, short), nil).Expect(t, 422).JSON(t)
+	if r["felder"].(map[string]any)["wochenplan.mo.hausaufgaben"] != "nicht_moeglich" {
+		t.Fatal(r)
+	}
+	// Four days do not fit any tariff.
+	four := map[string]any{}
+	for _, wd := range []string{"mo", "tu", "we", "th"} {
+		four[wd] = map[string]any{"ende": "14:00", "essen": "kein"}
+	}
+	r = f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", body(key(3), true, four), nil).Expect(t, 422).JSON(t)
+	if r["felder"].(map[string]any)["wochenplan"] != "kein_tarif" {
+		t.Fatal(r)
+	}
+
+	id := f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", body(key(4), false, long), nil).Expect(t, 201).JSON(t)["id"].(string)
+	reg := f.env.Do("GET", "/api/v1/internal/lunch/registrations/"+id, nil, &f.team).Expect(t, 200).JSON(t)
+	plan := reg["plaene"].([]any)[0].(map[string]any)
+	q := plan["tarif"].(map[string]any)
+	if reg["mitglied"] != "nein" || q["name"] != "Flex" || q["tarif_cent"].(float64) != 8200 || q["essen_cent"].(float64) != 2500 || q["gesamt_cent"].(float64) != 10700 {
+		t.Fatal(reg)
+	}
+	if plan["wochenplan"].(map[string]any)["mo"].(map[string]any)["hausaufgaben"] != true {
+		t.Fatal(plan)
+	}
+	// A later price change keeps the stored tariff.
+	pricing["tarife"].([]map[string]any)[1]["preis_cent"] = 9000
+	f.env.Do("PUT", "/api/v1/internal/lunch/school-years/"+f.year+"/pricing", pricing, &ops).Expect(t, 200)
+	reg = f.env.Do("GET", "/api/v1/internal/lunch/registrations/"+id, nil, &f.team).Expect(t, 200).JSON(t)
+	if reg["plaene"].([]any)[0].(map[string]any)["tarif"].(map[string]any)["tarif_cent"].(float64) != 8200 {
+		t.Fatal("stored tariff changed")
+	}
+}

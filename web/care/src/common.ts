@@ -1,5 +1,6 @@
 // Types and helpers of the internal S3 pages.
 
+import type { Pricing } from './plan'
 import { html, nothing } from 'lit'
 import { api, hasRole } from '../../ui/src/api'
 import { instant, today } from '../../ui/src/format'
@@ -46,6 +47,8 @@ export interface Year extends PeriodBase {
   zeiten_je_tag: Record<string, string[]>
   essenstage: string[]
   schliesstage: string[]
+  hausaufgaben_tage: string[]
+  preise: Pricing
 }
 export interface DayInfo {
   id: string

@@ -72,3 +72,6 @@ export async function loadErrorRetry(page: Page, table: Record<string, unknown>,
   await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
   expect(calls).toBe(2)
 }
+
+/** noPricing is a school year without tariffs. */
+export const noPricing = { tarife: [] as object[], kurz_bis: '', aufpreis_nichtmitglied_cent: 0, essen_je_tag_cent: 0 }

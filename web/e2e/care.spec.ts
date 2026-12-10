@@ -255,6 +255,7 @@ const year = {
   id: 'y1', kennung: '2027', bezeichnung: 'Schuljahr 2027/28', status: 'offen', hinweis: '', offen: true, beginn: '2027-09-14', ende: '2028-07-30',
   zeiten: { mo: ['13:00', '14:00', '16:00'], tu: ['13:00', '14:00', '16:00'], we: ['13:00', '14:00', '16:00'], th: ['13:00', '14:00', '16:00'], fr: ['13:00', '14:00'] },
   essenstage: ['mo', 'tu', 'we', 'th'], datenschutz: text('privacy', 'Hinweise'),
+  hausaufgaben_tage: [] as string[], preise: { tarife: [] as object[], kurz_bis: '', aufpreis_nichtmitglied_cent: 0, essen_je_tag_cent: 0 },
 }
 const veg = { ende: '14:00', essen: 'vegetarisch' }
 
@@ -511,4 +512,61 @@ test('internal area on a phone: the menu opens as a drawer', async ({ page }) =>
   await page.goto('/internal/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await phoneNav(page, 'Zeiträume')
+})
+
+const club = {
+  ...year,
+  zeiten: { mo: ['14:00', '16:00'], tu: ['14:00', '16:00'], we: ['14:00', '16:00'], th: ['14:00', '16:00'], fr: ['14:00'] },
+  hausaufgaben_tage: ['mo', 'tu', 'we', 'th'],
+  preise: {
+    kurz_bis: '14:00', aufpreis_nichtmitglied_cent: 200, essen_je_tag_cent: 2500,
+    tarife: [
+      { name: 'Mini', tage: 3, lange_tage: 0, preis_cent: 5000 }, { name: 'Normal', tage: 5, lange_tage: 0, preis_cent: 6000 },
+      { name: 'Flex', tage: 2, lange_tage: 2, preis_cent: 8000 }, { name: 'Vario', tage: 5, lange_tage: 2, preis_cent: 9500 },
+      { name: 'Hausi', tage: 5, lange_tage: 4, preis_cent: 11500 },
+    ],
+  },
+}
+
+test('lunch: the tariff follows the plan, homework is optional, non-members see the surcharge', async ({ page }) => {
+  const sent = await lunchMock(page, club)
+  const bar = page.locator('.bar-status')
+  await expect(bar).toHaveText('Noch kein Tag gewählt')
+  await page.getByRole('button', { name: 'Mo bis Do' }).click()
+  await page.getByRole('radio', { name: '14:00' }).click()
+  await expect(bar).toHaveText('Tarif Normal 60,00 € im Monat (Mitgliedspreis)')
+  await expect(page.getByText('Hausaufgabenbetreuung gibt es Mo, Di, Mi, Do mit Betreuung nach 14:00 Uhr.')).toBeVisible()
+  await page.getByRole('radio', { name: '16:00' }).click()
+  await expect(bar).toHaveText('Tarif Hausi 115,00 € im Monat (Mitgliedspreis)')
+  const homework = page.getByRole('group', { name: 'Hausaufgabenbetreuung' })
+  await homework.getByRole('checkbox', { name: 'Montag' }).click()
+  await homework.getByRole('checkbox', { name: 'Dienstag' }).click()
+  // Without the member answer the section does not close.
+  await weiter(page).click()
+  await expect(page.getByText('Bitte Ja oder Nein wählen.')).toBeVisible()
+  await page.getByRole('radio', { name: 'Nein', exact: true }).click()
+  await expect(bar).toHaveText('Tarif Hausi 117,00 € im Monat')
+  await weiter(page).click()
+  await expect(page.getByText('Mo, Di, Mi, Do bis 16:00, ab 14.09.2027 · Hausaufgaben Mo, Di · Tarif Hausi')).toBeVisible()
+  await page.getByRole('radio', { name: 'vegetarisch', exact: true }).click()
+  await expect(bar).toHaveText('Tarif Hausi 117,00 € · Essen 100,00 € · zusammen 217,00 € im Monat')
+  await weiter(page).click()
+  await childAndContact(page)
+  await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').click()
+  await page.getByRole('button', { name: 'Verbindlich anmelden' }).click()
+  await expect(page.getByText('Tarif Hausi 117,00 € · Essen 100,00 € · zusammen 217,00 € im Monat. Die Beträge sind eine Information')).toBeVisible()
+  const long = { ende: '16:00', essen: 'vegetarisch' }
+  expect(sent[0].mitglied).toBe(false)
+  expect(sent[0].wochenplan).toEqual({ mo: { ...long, hausaufgaben: true }, tu: { ...long, hausaufgaben: true }, we: long, th: long })
+})
+
+test('lunch: a shorter time drops the homework days', async ({ page }) => {
+  await lunchMock(page, club)
+  await page.getByRole('button', { name: 'Mo bis Do' }).click()
+  await page.getByRole('radio', { name: '16:00' }).click()
+  await page.getByRole('group', { name: 'Hausaufgabenbetreuung' }).getByRole('checkbox', { name: 'Montag' }).click()
+  await page.getByRole('radio', { name: '14:00' }).click()
+  await expect(page.getByRole('group', { name: 'Hausaufgabenbetreuung' })).toHaveCount(0)
+  await page.getByRole('radio', { name: '16:00' }).click()
+  await expect(page.getByRole('group', { name: 'Hausaufgabenbetreuung' }).getByRole('checkbox', { checked: true })).toHaveCount(0)
 })

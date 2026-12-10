@@ -8,7 +8,69 @@ import { addDays, day, weekdays, weekdayDay } from '../../ui/src/format'
 import { ApiError } from '../../ui/src/api'
 import '../../ui/src/chips'
 
-export type Plan = Record<string, { ende: string; essen: string }>
+export type Plan = Record<string, { ende: string; essen: string; hausaufgaben?: boolean }>
+
+/** Tariff covers up to tage care days a week, of which up to lange_tage end after Pricing.kurz_bis. */
+export interface Tariff {
+  name: string
+  tage: number
+  lange_tage: number
+  preis_cent: number
+}
+/** Pricing is the tariff setup of a school year. Prices are information only, billing is outside the system. */
+export interface Pricing {
+  tarife: Tariff[]
+  kurz_bis: string
+  aufpreis_nichtmitglied_cent: number
+  essen_je_tag_cent: number
+}
+/** Quote is the monthly amount of a plan, as the server stores it. */
+export interface Quote {
+  name: string
+  tarif_cent: number
+  essen_cent: number
+  gesamt_cent: number
+}
+export const noPricing: Pricing = { tarife: [], kurz_bis: '', aufpreis_nichtmitglied_cent: 0, essen_je_tag_cent: 0 }
+
+const euroFormat = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
+export const euro = (cents: number) => euroFormat.format(cents / 100)
+
+/** quote mirrors the server: the cheapest tariff that covers the care days and the long days, on equal price the first.
+ * undefined: the year has no tariffs. null: no tariff covers the plan. */
+export function quote(plan: Plan, p: Pricing, member: boolean): Quote | null | undefined {
+  if (p.tarife.length === 0) return undefined
+  const days = weekdays.map(([wd]) => plan[wd]).filter((d) => d?.ende)
+  const long = days.filter((d) => d.ende > p.kurz_bis).length
+  const meals = days.filter((d) => d.essen && d.essen !== 'kein').length
+  let best: Tariff | undefined
+  for (const t of p.tarife) if (t.tage >= days.length && t.lange_tage >= long && (!best || t.preis_cent < best.preis_cent)) best = t
+  if (!best) return null
+  const tarif = best.preis_cent + (member ? 0 : p.aufpreis_nichtmitglied_cent)
+  const essen = meals * p.essen_je_tag_cent
+  return { name: best.name, tarif_cent: tarif, essen_cent: essen, gesamt_cent: tarif + essen }
+}
+
+/** quoteText: "Tarif Vario 95,00 € · Essen 75,00 € · zusammen 170,00 € im Monat". */
+export function quoteText(q: Quote): string {
+  return q.essen_cent ? `Tarif ${q.name} ${euro(q.tarif_cent)} · Essen ${euro(q.essen_cent)} · zusammen ${euro(q.gesamt_cent)} im Monat` : `Tarif ${q.name} ${euro(q.tarif_cent)} im Monat`
+}
+
+/** homeworkFits mirrors the server: homework care needs a homework weekday and a day that ends after kurz_bis. */
+export function homeworkFits(wd: string, end: string, homeworkDays: string[], p: Pricing): boolean {
+  return !!end && homeworkDays.includes(wd) && (!p.kurz_bis || end > p.kurz_bis)
+}
+
+/** dropHomework removes homework from days where it no longer fits, e.g. after a shorter end time. */
+export function dropHomework(plan: Plan, homeworkDays: string[], p: Pricing): void {
+  for (const wd of Object.keys(plan)) if (plan[wd].hausaufgaben && !homeworkFits(wd, plan[wd].ende, homeworkDays, p)) delete plan[wd].hausaufgaben
+}
+
+/** homeworkSummary: "Hausaufgaben Mo, Di" or "". */
+export function homeworkSummary(plan: Plan): string {
+  const days = weekdays.map(([wd]) => wd).filter((wd) => plan[wd]?.hausaufgaben)
+  return days.length ? `Hausaufgaben ${days.map(short).join(', ')}` : ''
+}
 export const meals: [string, string][] = [
   ['kein', 'kein Essen'],
   ['vegetarisch', 'vegetarisch'],
@@ -127,6 +189,7 @@ export function mealsSummary(plan: Plan, o: Offer): string {
 export class BtWeekPlan extends LightElement {
   static properties = {
     plan: { attribute: false }, endTimes: { attribute: false }, mealDays: { attribute: false }, errors: { attribute: false }, show: {},
+    homeworkDays: { attribute: false }, pricing: { attribute: false },
     perDayEnd: { state: true }, perDayMeal: { state: true },
   }
   declare plan: Plan
@@ -134,6 +197,8 @@ export class BtWeekPlan extends LightElement {
   declare mealDays: string[]
   declare errors: Record<string, string>
   declare show: 'zeiten' | 'essen' | 'alles'
+  declare homeworkDays: string[]
+  declare pricing: Pricing
   declare perDayEnd: boolean
   declare perDayMeal: boolean
   constructor() {
@@ -141,6 +206,8 @@ export class BtWeekPlan extends LightElement {
     this.errors = {}
     this.endTimes = {}
     this.mealDays = []
+    this.homeworkDays = []
+    this.pricing = noPricing
     this.show = 'alles'
     this.perDayEnd = false
     this.perDayMeal = false
@@ -152,6 +219,7 @@ export class BtWeekPlan extends LightElement {
     return fieldText(this.errors[k], k)
   }
   private changed() {
+    dropHomework(this.plan, this.homeworkDays, this.pricing)
     this.requestUpdate()
     this.dispatchEvent(new Event('plan-change', { bubbles: true }))
   }
@@ -175,7 +243,7 @@ export class BtWeekPlan extends LightElement {
         <button type="button" @click=${() => this.days(offered)}>Alle Tage</button>
         ${allMoFr ? html`<button type="button" @click=${() => this.days(['mo', 'tu', 'we', 'th'])}>Mo bis Do</button>` : nothing}
       </div>
-      <fv-chips label="An welchen Tagen?" required multiple .value=${live(days)} .error=${this.err('wochenplan') ? 'Bitte mindestens einen Betreuungstag wählen.' : ''}
+      <fv-chips label="An welchen Tagen?" required multiple .value=${live(days)} .error=${this.errors['wochenplan'] === 'kein_tarif' ? 'Für diese Auswahl gibt es keinen Tarif. Bitte weniger Tage oder kürzere Zeiten wählen.' : this.err('wochenplan') ? 'Bitte mindestens einen Betreuungstag wählen.' : ''}
         .options=${offered.map((wd) => ({ value: wd, label: short(wd), name: long(wd) }))}
         @change=${(e: Event) => this.days((e.currentTarget as HTMLElement & { value: string[] }).value)}></fv-chips>
       ${days.length
@@ -193,8 +261,25 @@ export class BtWeekPlan extends LightElement {
                     .error=${this.err(`wochenplan.${wd}.ende`)}
                     @change=${(e: Event) => { d.ende = (e.currentTarget as HTMLElement & { value: string }).value; this.perDayEnd = true; this.changed() }}></fv-chips>`
               })}</div>`
-            : nothing}`
+            : nothing}
+          ${this.homework(days)}`
         : nothing}`
+  }
+  /** homework offers homework care on the chosen days where it fits. It is optional and does not change the tariff. */
+  private homework(days: string[]) {
+    if (this.homeworkDays.length === 0) return nothing
+    const fits = days.filter((wd) => homeworkFits(wd, this.plan[wd].ende, this.homeworkDays, this.pricing))
+    const offered = this.homeworkDays.map(short).join(', ')
+    const after = this.pricing.kurz_bis ? ` mit Betreuung nach ${this.pricing.kurz_bis} Uhr` : ''
+    if (fits.length === 0) return html`<p class="hint">Hausaufgabenbetreuung gibt es ${offered}${after}.</p>`
+    return html`<fv-chips label="Hausaufgabenbetreuung" multiple .value=${live(fits.filter((wd) => this.plan[wd].hausaufgaben))}
+      .options=${fits.map((wd) => ({ value: wd, label: short(wd), name: long(wd) }))} hint="freiwillig, an welchen Tagen?"
+      .error=${fits.map((wd) => this.err(`wochenplan.${wd}.hausaufgaben`)).find(Boolean) ?? ''}
+      @change=${(e: Event) => {
+        const on = (e.currentTarget as HTMLElement & { value: string[] }).value
+        for (const wd of fits) this.plan[wd].hausaufgaben = on.includes(wd) || undefined
+        this.changed()
+      }}></fv-chips>`
   }
   private meals() {
     const o = this.offer
@@ -232,7 +317,7 @@ export class BtWeekPlan extends LightElement {
 /** planSummary lists the chosen weekdays. */
 export function planSummary(plan: Plan, mealDays: string[]) {
   const rows = weekdays.filter(([wd]) => plan[wd])
-  return html`<ul>${rows.map(([wd, name]) => html`<li>${name}: bis ${plan[wd].ende} Uhr${mealDays.includes(wd) ? `, ${mealLabel(plan[wd].essen)}` : ''}</li>`)}</ul>`
+  return html`<ul>${rows.map(([wd, name]) => html`<li>${name}: bis ${plan[wd].ende} Uhr${mealDays.includes(wd) ? `, ${mealLabel(plan[wd].essen)}` : ''}${plan[wd].hausaufgaben ? ', Hausaufgaben' : ''}</li>`)}</ul>`
 }
 
 export interface Day {

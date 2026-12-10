@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, me, loadErrorRetry, noSideScroll, dialog } from './mock'
+import { mockApi, me, loadErrorRetry, noSideScroll, dialog, noPricing } from './mock'
 
 const lead = { sub: 'l1', name: 'Lea', email: 'lea@example.org', rollen: ['betreuung-leitung'], csrf: 'tok' }
 const holiday = {
@@ -51,7 +51,7 @@ test('"Plan ändern" starts with the current plan and sends the change with the 
   const times = ['13:00', '14:00', '16:00']
   const schuljahr = {
     id: 'y1', kennung: '2026', bezeichnung: 'Schuljahr 2026/27', status: 'offen', hinweis: '', beginn: '2026-09-14', ende: '2027-07-30',
-    zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo', 'tu', 'we', 'th'], schliesstage: [],
+    zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo', 'tu', 'we', 'th'], schliesstage: [], hausaufgaben_tage: [], preise: noPricing,
     erinnerung: { zielgruppe: '', tage_vorher: 0 },
   }
   const veg = { ende: '14:00', essen: 'vegetarisch' }
@@ -92,7 +92,7 @@ test('staff lunch entry: a day without a time is not sent', async ({ page }) => 
     'GET /internal/me': lead,
     'GET /internal/lunch/school-years/2026': {
       id: 'y1', kennung: '2026', bezeichnung: 'Schuljahr 2026/27', status: 'offen', hinweis: '', beginn: '2026-09-14', ende: '2027-07-30',
-      zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo'], schliesstage: [], erinnerung: { zielgruppe: '', tage_vorher: 0 },
+      zeiten_je_tag: { mo: times, tu: times, we: times, th: times, fr: ['13:00'] }, essenstage: ['mo'], schliesstage: [], hausaufgaben_tage: [], preise: noPricing, erinnerung: { zielgruppe: '', tage_vorher: 0 },
     },
     'POST /internal/lunch/school-years/y1/registrations': (route: Route, body: unknown) => {
       sent.push(body)
@@ -146,9 +146,9 @@ test('staff holiday booking uses the week grid and needs a pickup time', async (
 const today = { datum: '2027-03-01', naechste_ferientage: [] }
 
 for (const [who, rollen, seen, hidden] of [
-  ['team', ['betreuung-team'], ['Heute', 'Tagesliste', 'Essensmengen', 'Belegung', 'Buchungen'], ['Einstellungen', 'Rundmail', 'Texte', 'Status']],
-  ['lead', ['betreuung-leitung'], ['Heute', 'Tagesliste', 'Rundmail', 'Texte'], ['Status']],
-  ['ops', ['betreuung-team', 'betreuung-betrieb'], ['Heute', 'Status'], ['Einstellungen', 'Rundmail', 'Texte']],
+  ['team', ['betreuung-team'], ['Heute', 'Tagesliste', 'Essensmengen', 'Belegung', 'Buchungen'], ['Einstellungen', 'Rundmail', 'Texte', 'Status', 'Tarife']],
+  ['lead', ['betreuung-leitung'], ['Heute', 'Tagesliste', 'Rundmail', 'Texte'], ['Status', 'Tarife']],
+  ['ops', ['betreuung-team', 'betreuung-betrieb'], ['Heute', 'Status', 'Tarife'], ['Einstellungen', 'Rundmail', 'Texte']],
 ] as const) {
   test(`sidebar shows only what the ${who} may use`, async ({ page }) => {
     await mockApi(page, {
@@ -199,7 +199,7 @@ test('a load error can be retried with one click', async ({ page }) => {
 
 const year = {
   id: 'y1', kennung: '2027-28', bezeichnung: 'Schuljahr 2027/28', status: 'offen', hinweis: '', beginn: '2027-09-14', ende: '2028-07-30',
-  zeiten_je_tag: { mo: ['13:00', '14:00'], tu: ['14:00'] }, essenstage: ['mo', 'tu'], schliesstage: [], erinnerung: { zielgruppe: '', tage_vorher: 0 },
+  zeiten_je_tag: { mo: ['13:00', '14:00'], tu: ['14:00'] }, essenstage: ['mo', 'tu'], schliesstage: [], hausaufgaben_tage: [], preise: noPricing, erinnerung: { zielgruppe: '', tage_vorher: 0 },
 }
 const reg = (id: string, vorname: string, nachname: string, status: string) => ({
   id, vorname, nachname, klasse: '2b', kontakt: 'Eltern', email: 'e@example.org', telefon: '0931 1', status, beginn: '2027-09-14', eingang: '2027-06-01T08:00:00Z',
@@ -505,4 +505,29 @@ test('booking detail: move a day in a dialog that knows the day', async ({ page 
   await d.getByRole('button', { name: 'Umbuchen' }).click()
   await expect(page.getByText('Umgebucht. Die Familie erhält eine Mail.')).toBeVisible()
   expect(moved).toEqual({ von: 'd1', nach: 'd2', ende: '12:00' })
+})
+
+test('Betrieb sets the tariffs of a school year; amounts are typed in euro', async ({ page }) => {
+  let sent: Record<string, unknown> | null = null
+  await mockApi(page, {
+    'GET /internal/me': me(['betreuung-betrieb']),
+    'GET /internal/lunch/school-years': [year],
+    'PUT /internal/lunch/school-years/y1/pricing': (route: Route, body: Record<string, unknown>) => {
+      sent = body
+      return route.fulfill({ json: { ...year, preise: body } })
+    },
+  })
+  await page.goto('/internal/ops/tariffs')
+  await expect(page.getByRole('heading', { level: 1, name: 'Tarife Mittagsbetreuung' })).toBeVisible()
+  await expect(page.getByLabel('Lange Tage enden nach')).toHaveValue('14:00')
+  await page.getByLabel('Aufpreis Nichtmitglieder (Euro im Monat)').fill('2')
+  await page.getByLabel('Essen je Essenstag (Euro im Monat)').fill('25,00')
+  await page.getByRole('button', { name: 'Tarif hinzufügen' }).click()
+  await page.getByLabel('Name').fill('Vario')
+  await page.getByLabel('davon lange Tage').fill('2')
+  await page.getByLabel(/^Euro im Monat/).fill('95,50')
+  await page.getByRole('button', { name: 'Speichern' }).click()
+  await expect(page.getByText('Tarife gespeichert.')).toBeVisible()
+  expect(sent).toEqual({ kurz_bis: '14:00', aufpreis_nichtmitglied_cent: 200, essen_je_tag_cent: 2500, tarife: [{ name: 'Vario', tage: 5, lange_tage: 2, preis_cent: 9550 }] })
+  await expect(page.getByText('Gespeichert: Vario 95,50 €')).toBeVisible()
 })

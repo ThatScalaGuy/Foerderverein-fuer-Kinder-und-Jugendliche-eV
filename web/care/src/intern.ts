@@ -13,6 +13,7 @@ import { TEAM, LEAD, OPS, type Year, type Holiday } from './common'
 import './entry'
 import './intern-lunch'
 import './intern-holiday'
+import './intern-tariffs'
 
 interface Today {
   datum: string
@@ -121,8 +122,13 @@ function nav(): NavGroup[] {
         { href: '/internal/texts', label: 'Texte' },
       ],
     },
-    opsNav(OPS, frame.failed),
+    tariffNav(opsNav(OPS, frame.failed)),
   ]
+}
+
+/** tariffNav adds the care tariffs to the Betrieb group of the sidebar. */
+function tariffNav(g: NavGroup): NavGroup {
+  return { ...g, items: [...g.items, { href: '/internal/ops/tariffs', label: 'Tarife' }] }
 }
 
 async function refresh() {
@@ -261,6 +267,7 @@ void startIntern(
     { path: '/internal/holiday/:slug/bookings/new', render: (p) => html`<bt-buchung-erfassen .slug=${p.slug}></bt-buchung-erfassen>` },
     { path: '/internal/holiday/:slug/bookings/:bid', render: (p) => html`<bt-buchung .slug=${p.slug} .bid=${p.bid}></bt-buchung>` },
     { path: '/internal/holiday/:slug/day/:datum', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .date=${p.datum}></bt-ferien-tag>` },
+    { path: '/internal/ops/tariffs', render: () => html`<bt-tarife></bt-tarife>` },
     ...opsRoutes(true, true),
   ],
   [...TEAM, ...OPS],

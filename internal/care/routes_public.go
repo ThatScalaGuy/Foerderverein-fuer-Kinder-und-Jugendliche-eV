@@ -124,6 +124,7 @@ func publicYear(s *app.Service, y *core.Record) map[string]any {
 	m["ende"] = y.GetString("ends_on")
 	m["zeiten"] = lunch.EndTimes(y)
 	m["essenstage"] = lunch.MealDays(y)
+	m["hausaufgaben_tage"], m["preise"] = lunch.HomeworkDays(y), lunch.PricingOf(y)
 	m["offen"] = period.AcceptsPublic(y, s.Clock())
 	m["datenschutz"], _ = texts.Current(s.App, TextPrivacy, s.Clock())
 	m["hinweis_text"], _ = texts.Current(s.App, TextLunchNotice, s.Clock())
