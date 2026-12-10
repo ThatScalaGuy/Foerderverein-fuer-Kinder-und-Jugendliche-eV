@@ -1,6 +1,7 @@
 import '../../ui/src/styles.css'
 import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
+import { keyed } from 'lit/directives/keyed.js'
 import { api, query, hasRole, currentMe, SIGNED_IN } from '../../ui/src/api'
 import { Page, startIntern, asError } from '../../ui/src/page'
 import { instant, bytes } from '../../ui/src/format'
@@ -82,6 +83,8 @@ const folderCards = (rows: Folder[], name: (f: Folder) => string) => html`<ul cl
 class DkStart extends Page {
   d: { bereiche: Folder[]; freigegebene_ordner: Folder[]; freigegebene_dokumente: Doc[]; zuletzt: Doc[]; verwaltung: boolean } | null = null
   name = ''
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.d = await api.get('/internal/areas')
   }
@@ -92,7 +95,7 @@ class DkStart extends Page {
     const d = this.d!
     const nothingVisible = !d.bereiche.length && !d.freigegebene_ordner.length && !d.freigegebene_dokumente.length
     return html`<div class="page-head"><h1>Dokumente</h1>
-        ${d.verwaltung ? html`<p class="buttons no-print"><button type="button" @click=${() => { this.name = ''; this.openDialog('bereich') }}>Neuer Bereich</button></p>` : nothing}</div>
+        ${d.verwaltung ? html`<p class="buttons no-print"><button type="button" @click=${() => { this.name = ''; this.dlg++; this.openDialog('bereich') }}>Neuer Bereich</button></p>` : nothing}</div>
       <dk-suche></dk-suche>
       ${nothingVisible ? html`<p>Für Sie sind noch keine Dokumente freigegeben.</p>` : nothing}
       ${d.bereiche.length ? html`<h2>Bereiche</h2>${folderCards(d.bereiche, (f) => f.name)}` : nothing}
@@ -103,10 +106,10 @@ class DkStart extends Page {
         : nothing}
       ${d.zuletzt.length ? html`<h2>Zuletzt geändert</h2><fv-tabelle label="Zuletzt geändert" .rowKey=${(x: Doc) => x.id} .columns=${docColumns} .rows=${d.zuletzt}></fv-tabelle>` : nothing}
       <fv-dialog id="bereich" heading="Neuer Bereich">
-        <form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
+        ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
           <fv-feld label="Name" required .value=${this.name} .error=${this.fe('name')} @input=${(e: Event) => (this.name = val(e))}></fv-feld>
           <p class="buttons"><button class="primary" ?disabled=${this.busy}>Bereich anlegen</button><button type="button" @click=${() => this.closeDialog('bereich')}>Abbrechen</button></p>
-        </form>
+        </form>`)}
       </fv-dialog>`
   }
   private async create() {
@@ -152,6 +155,8 @@ class DkFolder extends Page {
   d: { ordner: Folder; pfad_teile: Folder[]; unterordner: Folder[]; dokumente: Doc[] } | null = null
   sub = ''
   rename = ''
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.d = await api.get(`/internal/folders/${this.fid}`)
     this.rename = this.d!.ordner.name
@@ -172,12 +177,12 @@ class DkFolder extends Page {
         ? html`<div class="toolbar no-print"><div class="toolbar-left">
             ${write
               ? html`<button type="button" class="primary" @click=${() => this.openDialog('hochladen')}>Hochladen</button>
-                <button type="button" @click=${() => { this.sub = ''; this.openDialog('ordner') }}>Neuer Ordner</button>
+                <button type="button" @click=${() => { this.sub = ''; this.dlg++; this.openDialog('ordner') }}>Neuer Ordner</button>
                 <button type="button" @click=${() => this.openDialog('freigaben')}>Freigaben</button>`
               : nothing}</div>
             <div class="toolbar-right">
               ${write
-                ? html`<button type="button" class="link" @click=${() => { this.rename = f.name; this.openDialog('umbenennen') }}>Umbenennen …</button>
+                ? html`<button type="button" class="link" @click=${() => { this.rename = f.name; this.dlg++; this.openDialog('umbenennen') }}>Umbenennen …</button>
                   <button type="button" class="link" ?disabled=${this.busy} @click=${async () => (await confirmDialog({ title: 'Ordner löschen?', text: `Ordner „${f.name}“ löschen? Das geht nur, wenn er leer ist.`, confirm: 'Ordner löschen', danger: true })) && this.deleteFolder()}>Löschen …</button>`
                 : nothing}
               ${admin ? html`<a class="button link" download href=${`/api/v1/internal/folders/${f.id}/export.zip`}>Als ZIP exportieren</a>` : nothing}
@@ -197,16 +202,16 @@ class DkFolder extends Page {
             <dk-hochladen .fid=${f.id} @saved=${() => this.uploaded('hochladen')}></dk-hochladen>
           </fv-dialog>
           <fv-dialog id="ordner" heading="Neuer Ordner">
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.createSub() }}>
+            ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.createSub() }}>
               <fv-feld label="Name" required .value=${this.sub} .error=${this.fe('name')} @input=${(e: Event) => (this.sub = val(e))}></fv-feld>
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Ordner anlegen</button><button type="button" @click=${() => this.closeDialog('ordner')}>Abbrechen</button></p>
-            </form>
+            </form>`)}
           </fv-dialog>
           <fv-dialog id="umbenennen" heading="Ordner umbenennen">
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.doRename() }}>
+            ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.doRename() }}>
               <fv-feld label="Name" required .value=${this.rename} .error=${this.fe('name')} @input=${(e: Event) => (this.rename = val(e))}></fv-feld>
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbenennen</button><button type="button" @click=${() => this.closeDialog('umbenennen')}>Abbrechen</button></p>
-            </form>
+            </form>`)}
           </fv-dialog>
           <fv-dialog id="freigaben" heading="Freigaben">
             <dk-freigaben target="ordner" .ident=${f.id}></dk-freigaben>
@@ -302,6 +307,8 @@ class DkDocument extends Page {
   declare did: string
   d: (Doc & { versionen: Version[] }) | null = null
   edit = { titel: '', schlagworte: '' }
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.d = await api.get(`/internal/documents/${this.did}`)
     this.edit = { titel: this.d!.titel, schlagworte: this.d!.schlagworte }
@@ -320,7 +327,7 @@ class DkDocument extends Page {
           ${live
             ? html`<button type="button" @click=${() => this.openDialog('version')}>Neue Version</button>
               <button type="button" @click=${() => this.openDialog('freigaben')}>Freigaben</button>
-              <button type="button" class="link" @click=${() => { this.edit = { titel: d.titel, schlagworte: d.schlagworte }; this.openDialog('umbenennen') }}>Umbenennen …</button>
+              <button type="button" class="link" @click=${() => { this.edit = { titel: d.titel, schlagworte: d.schlagworte }; this.dlg++; this.openDialog('umbenennen') }}>Umbenennen …</button>
               <button type="button" class="link" ?disabled=${this.busy} @click=${async () => (await confirmDialog({ title: 'In den Papierkorb legen?', text: `„${d.titel}“ in den Papierkorb legen? Von dort lässt es sich wiederherstellen, bis die Frist abläuft.`, confirm: 'In den Papierkorb legen', danger: true })) && this.trash()}>In den Papierkorb …</button>`
             : nothing}
           ${write && d.geloescht_am ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/documents/${d.id}/restore`), 'Aus dem Papierkorb geholt.')}>Wiederherstellen</button>` : nothing}</p></div>
@@ -344,11 +351,11 @@ class DkDocument extends Page {
             <dk-hochladen .did=${d.id} .baseVersion=${d.aktuelle_version} @saved=${() => this.uploaded()}></dk-hochladen>
           </fv-dialog>
           <fv-dialog id="umbenennen" heading="Titel und Schlagworte ändern">
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
+            ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
               <fv-feld label="Titel" required .value=${this.edit.titel} .error=${this.fe('titel')} @input=${(e: Event) => (this.edit.titel = val(e))}></fv-feld>
               <fv-feld label="Schlagworte" .value=${this.edit.schlagworte} .error=${this.fe('schlagworte')} @input=${(e: Event) => (this.edit.schlagworte = val(e))}></fv-feld>
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button><button type="button" @click=${() => this.closeDialog('umbenennen')}>Abbrechen</button></p>
-            </form>
+            </form>`)}
           </fv-dialog>
           <fv-dialog id="freigaben" heading="Freigaben">
             <dk-freigaben target="dokument" .ident=${d.id}></dk-freigaben>
@@ -417,7 +424,7 @@ class DkShares extends Page {
                   .options=${[{ value: '', label: 'Bitte wählen' }, ...groups.map((g) => ({ value: g, label: groupLabel(g) })), { value: OTHER, label: 'Andere Gruppe …' }]}
                   @change=${(e: Event) => { const v = val(e); this.otherGroup = v === OTHER; this.form.empfaenger = this.otherGroup ? '' : v; this.requestUpdate() }}></fv-auswahl>`
               : nothing}
-            ${other ? html`<fv-feld label="Name der Gruppe" hint="so wie in Pocket ID, zum Beispiel gruppe-kasse" .value=${this.form.empfaenger} .error=${this.fe('empfaenger')} @input=${(e: Event) => (this.form.empfaenger = val(e))}></fv-feld>` : nothing}`
+            ${other ? html`<fv-feld label="Name der Gruppe" hint="so wie in Pocket ID, zum Beispiel gruppe-kasse" .value=${this.form.empfaenger} .error=${this.fe('empfaenger')} @input=${(e: Event) => { this.form.empfaenger = val(e); this.requestUpdate() }}></fv-feld>` : nothing}`
           : html`<fv-suchfeld label="Person" placeholder="Name oder E-Mail" .value=${this.picked} .load=${(q: string) => this.findPeople(q)}
               @hit=${(e: CustomEvent<Hit>) => { this.form.empfaenger = e.detail.id!; this.picked = e.detail.label; this.names[e.detail.id!] = e.detail.label; this.requestUpdate() }}></fv-suchfeld>
             <p class="hint">Nur Personen, die sich schon einmal angemeldet haben.</p>

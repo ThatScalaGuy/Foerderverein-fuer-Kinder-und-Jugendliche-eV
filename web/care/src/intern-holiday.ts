@@ -238,6 +238,9 @@ export class BtBookings extends Page {
   private set(change: Partial<typeof this.q>, server = false) {
     Object.assign(this.q, change)
     writeQuery(this.q, this.defaults)
+    // Bulk actions act only on rows the user can see.
+    const seen = new Set(this.shown().map((r) => r.id))
+    if ([...this.marked].some((id) => !seen.has(id))) this.marked = new Set([...this.marked].filter((id) => seen.has(id)))
     if (server) void this.reload()
     else this.requestUpdate()
   }
@@ -327,6 +330,8 @@ export class BtBooking extends Page {
   b: BookingDetail | null = null
   edit: Entry | null = null
   move = { von: '', nach: '', ende: '' }
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.b = await api.get<BookingDetail>(`/internal/holiday/bookings/${this.bid}`)
   }
@@ -369,13 +374,13 @@ export class BtBooking extends Page {
         : nothing}
       </div>
       <fv-dialog id="umbuchen" heading="Umbuchen">
-        <form @submit=${(e: Event) => { e.preventDefault(); void this.moveDay() }}>
+        ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.moveDay() }}>
           <p>Von ${this.move.von ? weekdayDay(b.plaetze.find((x) => x.tag === this.move.von)?.datum ?? '') : ''}</p>
           <fv-auswahl label="Nach Tag" .value=${this.move.nach} .error=${this.fe('nach')} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.filter((d) => d.id !== this.move.von).map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
           <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
           <p class="hint">Die Familie erhält eine Mail.</p>
           <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbuchen</button><button type="button" @click=${() => this.closeDialog('umbuchen')}>Abbrechen</button></p>
-        </form>
+        </form>`)}
       </fv-dialog>
       <fv-dialog id="korrigieren" heading="Angaben korrigieren">
         ${this.edit
@@ -388,6 +393,7 @@ export class BtBooking extends Page {
   }
   private openMove(x: Place) {
     this.move = { von: x.tag, nach: '', ende: x.ende }
+    this.dlg++
     this.openDialog('umbuchen')
   }
   private async moveDay() {

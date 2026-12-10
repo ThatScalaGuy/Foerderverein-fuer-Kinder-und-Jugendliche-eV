@@ -323,6 +323,11 @@ test('registration detail: accept is the main action in view; ending care is a d
   await page.goto('/internal/lunch/2027-28/registrations/r3')
   await page.getByRole('button', { name: 'Betreuung beenden …' }).click()
   const d = dialog(page, 'Betreuung beenden')
+  await d.getByLabel('Letzter Betreuungstag').fill('2028-01-31')
+  await d.getByRole('button', { name: 'Abbrechen' }).click()
+  // Opened again, the dialog shows what will be sent, not the text typed before.
+  await page.getByRole('button', { name: 'Betreuung beenden …' }).click()
+  await expect(d.getByLabel('Letzter Betreuungstag')).not.toHaveValue('2028-01-31')
   await d.getByLabel('Letzter Betreuungstag').fill('2027-12-22')
   await d.getByRole('button', { name: 'Betreuung beenden' }).click()
   await expect(page.getByText('Ende gespeichert.')).toBeVisible()

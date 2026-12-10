@@ -311,7 +311,10 @@ class MvMembers extends Page {
     return { suche: this.q.suche.trim(), status: this.q.status === 'alle' ? '' : this.q.status, sortierung: this.q.sortierung }
   }
   async load() {
-    const r = await api.get<{ eintraege: MemberRow[]; gesamt: number }>(`/internal/members${query(this.server())}`)
+    const url = `/internal/members${query(this.server())}`
+    const r = await api.get<{ eintraege: MemberRow[]; gesamt: number }>(url)
+    // A slower answer to an older search must not replace the newer one.
+    if (url !== `/internal/members${query(this.server())}`) return
     this.rows = r.eintraege
     this.total = r.gesamt
   }
@@ -644,7 +647,12 @@ class MvCancellationReview extends Page {
       }
       await api.post(`/internal/cancellations/${c.id}/confirm`, { wirksam_zum: this.effective })
     }, 'Kündigung bestätigt. Die Bestätigung geht per E-Mail raus.')
-    if (!ok && assigned) await this.reload()
+    if (!ok && assigned) {
+      const typed = this.effective
+      await this.reload()
+      this.effective = typed
+      this.requestUpdate()
+    }
   }
 }
 
@@ -697,7 +705,9 @@ class MvFormerMembers extends Page {
     return { suche: this.q.suche.trim(), sortierung: this.q.sortierung }
   }
   async load() {
-    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/internal/former${query(this.server())}`)).eintraege
+    const url = `/internal/former${query(this.server())}`
+    const rows = (await api.get<{ eintraege: FormerRow[] }>(url)).eintraege
+    if (url === `/internal/former${query(this.server())}`) this.rows = rows
   }
   hasData() {
     return true

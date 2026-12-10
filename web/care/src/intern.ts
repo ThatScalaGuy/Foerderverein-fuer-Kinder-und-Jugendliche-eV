@@ -81,6 +81,7 @@ function nav(): NavGroup[] {
   // A newly chosen year needs its own counter.
   if (frame.loaded && y && y.kennung !== frame.freshFor) {
     frame.freshFor = y.kennung
+    frame.fresh = 0
     queueMicrotask(() => document.dispatchEvent(new Event('fv-changed')))
   }
   const lunch = y ? `/internal/lunch/${y.kennung}` : ''

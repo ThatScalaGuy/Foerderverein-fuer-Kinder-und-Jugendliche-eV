@@ -12,6 +12,7 @@ import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { planSummary, mealLabel, type Plan } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
 import { keyed } from 'lit/directives/keyed.js'
+import { live } from 'lit/directives/live.js'
 import { crumbs, toolbar, searchField, filterChips, queryState, writeQuery, debounce, badge } from '../../ui/src/list'
 import { childMatch, yearTabs, periodBadge } from './common'
 
@@ -138,7 +139,7 @@ export class BtSchoolYear extends Page {
                     ${this.times[wd].length === 0 ? html`<li class="empty-note">keine Betreuung</li>` : nothing}
                   </ul>
                   <div class="add-row">
-                    <label class="field"><span class="visually-hidden">Endzeit ${name}</span><input type="time" .value=${this.adding[wd] ?? ''}
+                    <label class="field"><span class="visually-hidden">Endzeit ${name}</span><input type="time" .value=${live(this.adding[wd] ?? '')}
                       @input=${(e: Event) => (this.adding[wd] = val(e))} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.addTime(wd) } }} /></label>
                     <button type="button" aria-label=${`Endzeit am ${name} hinzufügen`} @click=${() => this.addTime(wd)}>Hinzufügen</button>
                     <label class="check"><input type="checkbox" .checked=${this.mealDays.has(wd)} @change=${(e: Event) => ((e.target as HTMLInputElement).checked ? this.mealDays.add(wd) : this.mealDays.delete(wd))} /><span>Mittagessen am ${name}</span></label>
@@ -156,7 +157,7 @@ export class BtSchoolYear extends Page {
                 ${this.closed.length === 0 ? html`<li class="empty-note">keine</li>` : nothing}
               </ul>
               <div class="add-row">
-                <label class="field"><span class="visually-hidden">Schließtag</span><input type="date" .value=${this.addClosed} min=${this.f.beginn} max=${this.f.ende}
+                <label class="field"><span class="visually-hidden">Schließtag</span><input type="date" .value=${live(this.addClosed)} min=${this.f.beginn} max=${this.f.ende}
                   @input=${(e: Event) => (this.addClosed = val(e))} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); this.addDay() } }} /></label>
                 <button type="button" aria-label="Schließtag hinzufügen" @click=${() => this.addDay()}>Hinzufügen</button>
               </div>
@@ -213,6 +214,7 @@ export class BtRegistrations extends Page {
     this.busy = true
     this.result = null
     const result = { ok: 0, failed: [] as { name: string; why: string }[], skipped: 0 }
+    let signedOut = false
     for (const [i, r] of todo.entries()) {
       this.progress = `${i + 1} von ${n}`
       this.requestUpdate()
@@ -224,6 +226,7 @@ export class BtRegistrations extends Page {
         const err = asError(e)
         result.failed.push({ name: `${r.nachname}, ${r.vorname}`, why: pageMessage(err) })
         if (err.status === 0 || err.status === 401) {
+          signedOut = err.status === 401
           result.skipped = n - i - 1
           break
         }
@@ -233,6 +236,8 @@ export class BtRegistrations extends Page {
     this.busy = false
     this.result = result
     this.marked = new Set(this.marked)
+    // After a 401 a reload would send the browser to the login and lose this result.
+    if (signedOut) return this.requestUpdate()
     document.dispatchEvent(new Event('fv-changed'))
     await this.reload()
   }
@@ -253,6 +258,9 @@ export class BtRegistrations extends Page {
   private set(change: Partial<typeof this.q>, server = false) {
     Object.assign(this.q, change)
     writeQuery(this.q, { ...this.defaults, status: this.firstStatus })
+    // Bulk actions act only on rows the user can see.
+    const seen = new Set(this.shown().map((r) => r.id))
+    if ([...this.marked].some((id) => !seen.has(id))) this.marked = new Set([...this.marked].filter((id) => seen.has(id)))
     if (server) void this.reload()
     else this.requestUpdate()
   }
@@ -350,6 +358,8 @@ export class BtRegistration extends Page {
   plan: Plan = {}
   validFrom = today()
   lastDay = today()
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.r = await api.get<RegDetail>(`/internal/lunch/registrations/${this.rid}`)
   }
@@ -390,18 +400,18 @@ export class BtRegistration extends Page {
               : nothing}
             <p class="rare">
               ${decide ? html`<button type="button" class="link" @click=${async () => (await confirmDialog({ title: 'Anmeldung ablehnen?', text: `Anmeldung von ${r.kind.vorname} ${r.kind.nachname} ablehnen? Die Familie erhält eine Mail.`, confirm: 'Anmeldung ablehnen', danger: true })) && this.act(() => api.post(`/internal/lunch/registrations/${r.id}/reject`), 'Abgelehnt. Die Familie erhält eine Mail.')}>Ablehnen …</button>` : nothing}
-              ${r.status === 'uebernommen' ? html`<button type="button" class="link" @click=${() => { this.lastDay = today(); this.openDialog('beenden') }}>Betreuung beenden …</button>` : nothing}
+              ${r.status === 'uebernommen' ? html`<button type="button" class="link" @click=${() => { this.lastDay = today(); this.dlg++; this.openDialog('beenden') }}>Betreuung beenden …</button>` : nothing}
               <button type="button" class="link" @click=${() => { this.edit = structuredClone({ kind: r.kind, kontakte: r.kontakte, bemerkung: r.bemerkung }); this.openDialog('korrigieren') }}>Angaben korrigieren …</button>
             </p>
           </aside>`
         : nothing}
       </div>
       <fv-dialog id="beenden" heading="Betreuung beenden">
-        <form @submit=${(e: Event) => { e.preventDefault(); void this.end() }}>
+        ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.end() }}>
           <p>Ab dem Tag danach steht ${r.kind.vorname} nicht mehr auf der Tagesliste.</p>
           <fv-feld label="Letzter Betreuungstag" type="date" required .value=${this.lastDay} .error=${this.fe('letzter_tag')} @input=${(e: Event) => (this.lastDay = val(e))}></fv-feld>
           <p class="buttons"><button class="danger" ?disabled=${this.busy}>Betreuung beenden</button><button type="button" @click=${() => this.closeDialog('beenden')}>Abbrechen</button></p>
-        </form>
+        </form>`)}
       </fv-dialog>
       <fv-dialog id="korrigieren" heading="Angaben korrigieren">
         ${this.edit
