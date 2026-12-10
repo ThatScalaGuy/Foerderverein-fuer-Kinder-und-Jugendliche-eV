@@ -73,7 +73,7 @@ test('"Plan ändern" starts with the current plan and sends the change with the 
   })
   await page.clock.setFixedTime(new Date('2026-12-10T10:00:00Z'))
   await page.goto('/internal/lunch/2026/registrations/r1')
-  await page.getByText('Plan ändern ab Datum').click()
+  await page.getByRole('button', { name: 'Plan ändern …' }).click()
   await expect(page.getByRole('checkbox', { name: 'Montag' })).toBeChecked()
   await expect(page.getByRole('checkbox', { name: 'Dienstag' })).toBeChecked()
   await expect(page.getByRole('checkbox', { name: 'Mittwoch' })).not.toBeChecked()

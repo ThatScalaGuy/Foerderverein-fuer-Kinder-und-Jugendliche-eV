@@ -356,16 +356,12 @@ export class BtRegistration extends Page {
   r: RegDetail | null = null
   edit: Entry | null = null
   plan: Plan = {}
-  seeded = false
   validFrom = today()
   lastDay = today()
   /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
   dlg = 0
   async load() {
     this.r = await api.get<RegDetail>(`/internal/lunch/registrations/${this.rid}`)
-    // "Plan ändern" starts from the plan in force today, so a change of one day needs no new week (K6).
-    if (!this.seeded) this.plan = structuredClone(currentPlan(this.r.plaene, today()))
-    this.seeded = true
   }
   hasData() {
     return !!this.r
@@ -387,14 +383,6 @@ export class BtRegistration extends Page {
       <section>
       <h2>Wochenpläne</h2>
       ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}`)}
-      ${writable
-        ? html`<details class="no-print"><summary>Plan ändern ab Datum</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(async () => { checkPlan(this.plan, y.zeiten_je_tag, y.essenstage); await api.post(`/internal/lunch/registrations/${r.id}/plans`, { gueltig_ab: this.validFrom, wochenplan: this.plan }) }, 'Neuer Plan gespeichert.') }}>
-              <fv-feld label="Gültig ab" type="date" required .value=${this.validFrom} .error=${this.fe('gueltig_ab')} @input=${(e: Event) => (this.validFrom = val(e))}></fv-feld>
-              <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${this.actionError?.fields ?? {}}></bt-wochenplan>
-              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Plan speichern</button></p>
-            </form></details>`
-        : nothing}
       </section></div>
       ${writable
         ? html`<aside class="action-panel no-print" aria-label="Aktionen">
@@ -402,6 +390,7 @@ export class BtRegistration extends Page {
             ${decide
               ? html`<p class="buttons"><button type="button" class="primary" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/internal/lunch/registrations/${r.id}/accept`), 'Übernommen. Die Familie erhält eine Mail.')}>Übernehmen</button></p>`
               : nothing}
+            <p class="buttons"><button type="button" @click=${() => this.openPlan()}>Plan ändern …</button></p>
             <p class="rare">
               ${decide ? html`<button type="button" class="link" @click=${async () => (await confirmDialog({ title: 'Anmeldung ablehnen?', text: `Anmeldung von ${r.kind.vorname} ${r.kind.nachname} ablehnen? Die Familie erhält eine Mail.`, confirm: 'Anmeldung ablehnen', danger: true })) && this.act(() => api.post(`/internal/lunch/registrations/${r.id}/reject`), 'Abgelehnt. Die Familie erhält eine Mail.')}>Ablehnen …</button>` : nothing}
               ${r.status === 'uebernommen' ? html`<button type="button" class="link" @click=${() => { this.lastDay = today(); this.dlg++; this.openDialog('beenden') }}>Betreuung beenden …</button>` : nothing}
@@ -410,6 +399,13 @@ export class BtRegistration extends Page {
           </aside>`
         : nothing}
       </div>
+      <fv-dialog id="plan" heading="Plan ändern ab Datum">
+        ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.savePlan() }}>
+          <fv-feld label="Gültig ab" type="date" required .value=${this.validFrom} .error=${this.fe('gueltig_ab')} @input=${(e: Event) => (this.validFrom = val(e))}></fv-feld>
+          <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${this.actionError?.fields ?? {}}></bt-wochenplan>
+          <p class="buttons"><button class="primary" ?disabled=${this.busy}>Plan speichern</button><button type="button" @click=${() => this.closeDialog('plan')}>Abbrechen</button></p>
+        </form>`)}
+      </fv-dialog>
       <fv-dialog id="beenden" heading="Betreuung beenden">
         ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.end() }}>
           <p>Ab dem Tag danach steht ${r.kind.vorname} nicht mehr auf der Tagesliste.</p>
@@ -425,6 +421,21 @@ export class BtRegistration extends Page {
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button><button type="button" @click=${() => this.closeDialog('korrigieren')}>Abbrechen</button></p></form>`)
           : nothing}
       </fv-dialog>`
+  }
+  private openPlan() {
+    // The change starts from the plan in force today, so changing one day needs no new week (K6).
+    this.plan = structuredClone(currentPlan(this.r!.plaene, today()))
+    this.validFrom = today()
+    this.dlg++
+    this.openDialog('plan')
+  }
+  private async savePlan() {
+    const y = this.r!.schuljahr
+    const ok = await this.act(async () => {
+      checkPlan(this.plan, y.zeiten_je_tag, y.essenstage)
+      await api.post(`/internal/lunch/registrations/${this.r!.id}/plans`, { gueltig_ab: this.validFrom, wochenplan: this.plan })
+    }, 'Neuer Plan gespeichert.')
+    if (ok) this.closeDialog('plan')
   }
   private async end() {
     if (await this.act(() => api.post(`/internal/lunch/registrations/${this.r!.id}/end`, { letzter_tag: this.lastDay }), 'Ende gespeichert.')) this.closeDialog('beenden')
