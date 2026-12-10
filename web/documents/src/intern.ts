@@ -1,4 +1,5 @@
 import '../../ui/src/styles.css'
+import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
 import { api, query, hasRole, SIGNED_IN } from '../../ui/src/api'
 import { Page, startIntern, asError } from '../../ui/src/page'

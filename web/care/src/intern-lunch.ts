@@ -4,14 +4,19 @@ import { html, nothing } from 'lit'
 import { api, query } from '../../ui/src/api'
 import { Page, stamp } from '../../ui/src/page'
 import { day, instant, today, weekdays, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
-import { navigate, searchParam } from '../../ui/src/router'
+import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { planSummary, mealLabel, type Plan } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
+import { keyed } from 'lit/directives/keyed.js'
+import { crumbs, toolbar, searchField, filterChips, queryState, writeQuery, debounce, badge } from '../../ui/src/list'
+import { childMatch, yearTabs, periodBadge } from './common'
 
 const regStatus: Record<string, string> = { eingegangen: 'eingegangen', uebernommen: 'übernommen', abgelehnt: 'abgelehnt', beendet: 'beendet' }
+const regLabel: Record<string, string> = { eingegangen: 'Eingegangen', uebernommen: 'Übernommen', abgelehnt: 'Abgelehnt', beendet: 'Beendet' }
+const regBadge = (s: string) => badge(s, regLabel[s] ?? s)
 
 export class BtSchoolYears extends Page {
   years: Year[] = []
@@ -19,28 +24,32 @@ export class BtSchoolYears extends Page {
   async load() {
     this.years = await api.get<Year[]>('/internal/lunch/school-years')
   }
+  hasData() {
+    return this.years.length > 0
+  }
+  private openCreate() {
+    this.form = { kennung: '', bezeichnung: '', beginn: '', ende: '' }
+    this.formKey++
+    this.openDialog('neu')
+  }
+  formKey = 0
   view() {
-    return html`<h1>Mittagsbetreuung</h1>
-      <fv-tabelle .columns=${[
-        { key: 'bezeichnung', label: 'Schuljahr', render: (y: Year) => html`<a href=${`/internal/lunch/${y.kennung}`}>${y.bezeichnung}</a>`, value: (y: Year) => y.bezeichnung },
-        { key: 'beginn', label: 'Zeitraum', value: (y: Year) => `${day(y.beginn)} bis ${day(y.ende)}` },
-        { key: 'status', label: 'Status', value: (y: Year) => statusLabel[y.status] ?? y.status },
-        { key: 'x', label: '', sort: false, render: (y: Year) => html`<a href=${`/internal/lunch/${y.kennung}/day/${today()}`}>Tagesliste</a> · <a href=${`/internal/lunch/${y.kennung}/registrations`}>Anmeldungen</a>` },
+    return html`<div class="page-head"><h1>Mittagsbetreuung</h1>
+        ${isLead() ? html`<p class="buttons"><button type="button" class="primary" @click=${() => this.openCreate()}>Neues Schuljahr</button></p>` : nothing}</div>
+      <fv-tabelle label="Schuljahre" empty="Noch kein Schuljahr." .rowKey=${(y: Year) => y.id} .rowHref=${(y: Year) => `/internal/lunch/${y.kennung}`} .columns=${[
+        { key: 'bezeichnung', label: 'Schuljahr' },
+        { key: 'beginn', label: 'Zeitraum', value: (y: Year) => `${day(y.beginn)} bis ${day(y.ende)}`, sortValue: (y: Year) => y.beginn },
+        { key: 'status', label: 'Status', render: (y: Year) => periodBadge(y.status), value: (y: Year) => statusLabel[y.status] ?? y.status },
+        { key: 'x', label: '', sort: false, render: (y: Year) => html`<span class="row-actions"><a href=${`/internal/lunch/${y.kennung}/day/${today()}`}>Tagesliste</a> <a href=${`/internal/lunch/${y.kennung}/registrations`}>Anmeldungen</a></span>` },
       ] as Column<Year>[]} .rows=${this.years}></fv-tabelle>
-      ${isLead()
-        ? html`<h2>Neues Schuljahr</h2>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
-              <div class="row">
-                <fv-feld label="Kennung" required hint="zum Beispiel 2027-28" .error=${this.fe('kennung')} @input=${(e: Event) => (this.form.kennung = val(e))}></fv-feld>
-                <fv-feld label="Bezeichnung" required hint="Schuljahr 2027/28" .error=${this.fe('bezeichnung')} @input=${(e: Event) => (this.form.bezeichnung = val(e))}></fv-feld>
-              </div>
-              <div class="row">
-                <fv-feld label="Erster Schultag" type="date" required .error=${this.fe('beginn')} @input=${(e: Event) => (this.form.beginn = val(e))}></fv-feld>
-                <fv-feld label="Letzter Schultag" type="date" required .error=${this.fe('ende')} @input=${(e: Event) => (this.form.ende = val(e))}></fv-feld>
-              </div>
-              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Anlegen</button></p>
-            </form>`
-        : nothing}`
+      <fv-dialog id="neu" heading="Neues Schuljahr">${keyed(this.formKey, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
+        <fv-feld label="Kennung" required hint="zum Beispiel 2027-28. Teil des Links zum Formular." .error=${this.fe('kennung')} @input=${(e: Event) => (this.form.kennung = val(e))}></fv-feld>
+        <fv-feld label="Bezeichnung" required hint="Schuljahr 2027/28" .error=${this.fe('bezeichnung')} @input=${(e: Event) => (this.form.bezeichnung = val(e))}></fv-feld>
+        <fv-feld label="Erster Schultag" type="date" required .error=${this.fe('beginn')} @input=${(e: Event) => (this.form.beginn = val(e))}></fv-feld>
+        <fv-feld label="Letzter Schultag" type="date" required .error=${this.fe('ende')} @input=${(e: Event) => (this.form.ende = val(e))}></fv-feld>
+        <p class="buttons"><button class="primary" ?disabled=${this.busy}>Schuljahr anlegen</button>
+          <button type="button" @click=${() => this.closeDialog('neu')}>Abbrechen</button></p>
+      </form>`)}</fv-dialog>`
   }
   private async create() {
     let slug = ''
@@ -143,44 +152,83 @@ interface RegRow {
 export class BtRegistrations extends Page {
   static properties = { slug: {} }
   declare slug: string
+  y: Year | null = null
   rows: RegRow[] = []
-  filter = { kind: '', wochentag: '', ende: '', status: searchParam('status'), datum: today() }
+  defaults = { status: '', suche: '', sortierung: 'nachname', wochentag: '', ende: '', datum: today() }
+  q = queryState(this.defaults)
+  /** firstStatus is the preset filter: "eingegangen" when there are new ones, else "uebernommen". */
+  firstStatus = ''
+  more = !!(this.q.wochentag || this.q.ende || this.q.datum !== this.defaults.datum)
+  private typed = debounce((v: string) => this.set({ suche: v }))
   async load() {
-    this.rows = await api.get<RegRow[]>(`/internal/lunch/school-years/${this.slug}/registrations${query(this.filter)}`)
+    const server = { wochentag: this.q.wochentag, ende: this.q.ende, datum: this.q.datum }
+    ;[this.y, this.rows] = await Promise.all([
+      api.get<Year>(`/internal/lunch/school-years/${this.slug}`),
+      api.get<RegRow[]>(`/internal/lunch/school-years/${this.slug}/registrations${query(server)}`),
+    ])
+    this.firstStatus = this.rows.some((r) => r.status === 'eingegangen') ? 'eingegangen' : 'uebernommen'
+    if (!this.q.status) this.q.status = this.firstStatus
   }
   hasData() {
-    return true
+    return !!this.y
+  }
+  private set(change: Partial<typeof this.q>, server = false) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, { ...this.defaults, status: this.firstStatus })
+    if (server) void this.reload()
+    else this.requestUpdate()
+  }
+  private shown() {
+    return this.rows.filter((r) => (this.q.status === 'alle' || r.status === this.q.status) && childMatch(r, this.q.suche))
   }
   view() {
-    const set = (k: keyof typeof this.filter) => (e: Event) => {
-      this.filter[k] = val(e)
-      void this.reload()
-    }
+    const y = this.y!
+    const set = (k: 'wochentag' | 'ende' | 'datum') => (e: Event) => this.set({ [k]: val(e) }, true)
     const planText = (r: RegRow) =>
       r.aktueller_plan ? weekdays.filter(([wd]) => r.aktueller_plan!.wochenplan[wd]).map(([wd, n]) => `${n.slice(0, 2)} ${r.aktueller_plan!.wochenplan[wd].ende}`).join(', ') : ''
-    return html`<h1>Anmeldungen</h1>
-      <p class="no-print"><a href=${`/internal/lunch/${this.slug}`}>Schuljahr</a> · <a href=${`/internal/lunch/${this.slug}/registrations/new`}>Anmeldung erfassen</a></p>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Kind" type="search" .value=${this.filter.kind} @change=${set('kind')}></fv-feld>
-        <fv-auswahl label="Wochentag" .value=${this.filter.wochentag} .options=${[{ value: '', label: 'alle' }, ...weekdays.map(([v, l]) => ({ value: v, label: l }))]} @change=${set('wochentag')}></fv-auswahl>
-        <fv-feld label="Ende" hint="HH:MM" .value=${this.filter.ende} @change=${set('ende')}></fv-feld>
-        <fv-auswahl label="Status" .value=${this.filter.status} .options=${[{ value: '', label: 'alle' }, ...Object.entries(regStatus).map(([v, l]) => ({ value: v, label: l }))]} @change=${set('status')}></fv-auswahl>
-        <fv-feld label="Plan am" type="date" .value=${this.filter.datum} @change=${set('datum')}></fv-feld>
-      </form>
+    const count = (s: string) => this.rows.filter((r) => r.status === s).length
+    const rows = this.shown()
+    const filtered = this.q.suche || this.q.status !== this.firstStatus || this.more
+    const times = [...new Set(Object.values(y.zeiten_je_tag).flat())].sort()
+    const exportQuery = { schuljahr: this.slug, kind: this.q.suche, status: this.q.status === 'alle' ? '' : this.q.status, wochentag: this.q.wochentag, ende: this.q.ende, datum: this.q.datum }
+    return html`${crumbs([{ label: 'Mittag', href: '/internal/lunch' }, { label: y.bezeichnung, href: `/internal/lunch/${y.kennung}` }, { label: 'Anmeldungen' }])}
+      <div class="page-head"><h1>Anmeldungen</h1>
+        ${y.status !== 'archiviert' ? html`<p class="buttons"><a class="button primary" href=${`/internal/lunch/${this.slug}/registrations/new`}>Anmeldung erfassen</a></p>` : nothing}</div>
+      ${yearTabs(this.slug, count('eingegangen'))}
+      ${toolbar(
+        html`${searchField('Kind suchen', this.q.suche, (v) => this.typed(v))}
+          ${filterChips('Status', 'status', [
+            ...['eingegangen', 'uebernommen', 'abgelehnt', 'beendet'].map((s) => ({ value: s, label: regLabel[s], count: count(s) })),
+            { value: 'alle', label: 'Alle', count: this.rows.length },
+          ], this.q.status, (v) => this.set({ status: v }))}
+          <button type="button" class="link no-print" aria-expanded=${this.more ? 'true' : 'false'} @click=${() => { this.more = !this.more; this.requestUpdate() }}>Weitere Filter</button>
+          ${filtered ? html`<button type="button" class="link reset no-print" @click=${() => { this.more = false; this.set({ ...this.defaults, status: this.firstStatus }, true) }}>Filter zurücksetzen</button>` : nothing}`,
+        `${rows.length} ${rows.length === 1 ? 'Eintrag' : 'Einträge'}`,
+        html`<button type="button" class="no-print" @click=${() => window.print()}>Drucken</button>
+          ${isLead() ? html`<a class="button no-print" href=${`/api/v1/internal/lunch/export/registrations.xlsx${query(exportQuery)}`} download>Export (.xlsx)</a>` : nothing}`,
+      )}
+      ${this.more
+        ? html`<div class="more-filters no-print">
+            <fv-auswahl label="Wochentag" .value=${this.q.wochentag} .options=${[{ value: '', label: 'alle' }, ...weekdays.map(([v, l]) => ({ value: v, label: l }))]} @change=${set('wochentag')}></fv-auswahl>
+            <fv-auswahl label="Endzeit" .value=${this.q.ende} .options=${[{ value: '', label: 'alle' }, ...times.map((t) => ({ value: t, label: t }))]} @change=${set('ende')}></fv-auswahl>
+            <fv-feld label="Plan am" type="date" .value=${this.q.datum} @change=${set('datum')}></fv-feld>
+          </div>`
+        : nothing}
       ${stamp()}
-      <fv-tabelle .columns=${[
-        { key: 'nachname', label: 'Kind', render: (r: RegRow) => html`<a href=${`/internal/lunch/${this.slug}/registrations/${r.id}`}>${r.nachname}, ${r.vorname}</a>`, value: (r: RegRow) => `${r.nachname} ${r.vorname}` },
-        { key: 'klasse', label: 'Klasse' },
-        { key: 'status', label: 'Status', value: (r: RegRow) => regStatus[r.status] ?? r.status },
-        { key: 'beginn', label: 'Beginn', value: (r: RegRow) => day(r.beginn) },
-        { key: 'plan', label: 'Plan', value: planText },
-        { key: 'kontakt', label: 'Kontakt', value: (r: RegRow) => `${r.kontakt} ${r.telefon}` },
-        { key: 'eingang', label: 'Eingang', value: (r: RegRow) => instant(r.eingang) },
-      ] as Column<RegRow>[]} .rows=${this.rows}></fv-tabelle>
-      <p class="buttons no-print">
-        <button type="button" @click=${() => window.print()}>Drucken</button>
-        ${isLead() ? html`<a class="button" href=${`/api/v1/internal/lunch/export/registrations.xlsx${query({ schuljahr: this.slug, ...this.filter })}`} download>Export (.xlsx)</a>` : nothing}
-      </p>`
+      <fv-tabelle label="Anmeldungen" .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(r: RegRow) => r.id} .rowHref=${(r: RegRow) => `/internal/lunch/${this.slug}/registrations/${r.id}`}
+        .empty=${this.rows.length === 0
+          ? 'Noch keine Anmeldungen.'
+          : html`Kein Treffer${this.q.suche ? ` für ‚${this.q.suche}‘` : ''}. <button type="button" class="link" @click=${() => this.set({ suche: '', status: 'alle' })}>Alle zeigen</button>`}
+        .columns=${[
+          { key: 'nachname', label: 'Kind', value: (r: RegRow) => `${r.nachname}, ${r.vorname}` },
+          { key: 'klasse', label: 'Klasse' },
+          { key: 'status', label: 'Status', render: (r: RegRow) => regBadge(r.status), value: (r: RegRow) => regLabel[r.status] ?? r.status },
+          { key: 'beginn', label: 'Beginn', value: (r: RegRow) => day(r.beginn), sortValue: (r: RegRow) => r.beginn, numeric: true },
+          { key: 'plan', label: 'Plan', value: planText },
+          { key: 'kontakt', label: 'Kontakt', value: (r: RegRow) => `${r.kontakt} ${r.telefon}`, priority: 3 },
+          { key: 'eingang', label: 'Eingang', value: (r: RegRow) => instant(r.eingang), sortValue: (r: RegRow) => r.eingang, priority: 3, numeric: true },
+        ] as Column<RegRow>[]} .rows=${rows}></fv-tabelle>`
   }
 }
 

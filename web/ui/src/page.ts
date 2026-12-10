@@ -3,10 +3,10 @@
 import { html, render, nothing, type TemplateResult } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { ApiError, loadMe, currentMe, hasRole, signOut } from './api'
-import { LightElement } from './elements'
+import { LightElement, type FvDialog } from './elements'
 import { fieldLabel, fieldMessage, isTechnical, pageMessage, type MessageContext } from './errors'
 import { toast } from './feedback'
-import { resolve, onRoute, trackHeading, type Route } from './router'
+import { resolve, onRoute, trackHeading, takeScroll, type Route } from './router'
 
 export function asError(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, 'stoerung', 'Unerwarteter Fehler.')
@@ -33,6 +33,7 @@ export abstract class Page extends LightElement {
   fieldOverrides: Record<string, string> = {}
   /** placed holds the error box that act() put above the button that started the action. */
   private placed: HTMLElement | null = null
+  private loadedOnce = false
 
   connectedCallback() {
     super.connectedCallback()
@@ -52,6 +53,11 @@ export abstract class Page extends LightElement {
     } finally {
       this.loading = false
       this.requestUpdate()
+      if (!this.loadedOnce) {
+        this.loadedOnce = true
+        const y = takeScroll()
+        if (y) void this.updateComplete.then(() => requestAnimationFrame(() => window.scrollTo(0, y)))
+      }
     }
   }
 
@@ -67,6 +73,8 @@ export abstract class Page extends LightElement {
     try {
       await fn()
       toast(success)
+      // The frame reloads its counters.
+      document.dispatchEvent(new Event('fv-changed'))
       if (reload) await this.reload()
       return true
     } catch (e) {
@@ -83,6 +91,18 @@ export abstract class Page extends LightElement {
   protected clearPlaced() {
     this.placed?.remove()
     this.placed = null
+  }
+
+  /** openDialog shows a fv-dialog of this page (by id) without the error of an earlier action. */
+  openDialog(id: string) {
+    this.actionError = null
+    this.clearPlaced()
+    this.requestUpdate()
+    void this.updateComplete.then(() => this.querySelector<FvDialog>(`#${id}`)?.show())
+  }
+
+  closeDialog(id: string) {
+    this.querySelector<FvDialog>(`#${id}`)?.close()
   }
 
   private place(trigger: HTMLElement) {
@@ -157,6 +177,10 @@ export interface NavItem {
   roles?: string[]
   /** exact marks the entry active only on its own path, not on paths below it. */
   exact?: boolean
+  /** match replaces the default rule for the active entry, e.g. for links that carry a date. */
+  match?: (path: string) => boolean
+  /** count is work that waits, shown as a number next to the label. */
+  count?: number
 }
 
 /** NavGroup is one block of the sidebar. variant "ops" is the dark "Betrieb" block at the end. */
@@ -170,6 +194,7 @@ export interface NavGroup {
 const allowed = (roles?: string[]) => !roles || hasRole(...roles)
 
 function isActive(n: NavItem, p: string): boolean {
+  if (n.match) return n.match(p)
   const href = n.href.replace(/\/$/, '')
   if (href === '/internal' || n.exact) return p.replace(/\/$/, '') === href
   return p === href || p.startsWith(href + '/')
@@ -192,8 +217,16 @@ export function startPublic(service: string, routes: Route[]) {
   trackHeading(service)
 }
 
-/** startIntern loads the person, then renders the sidebar and the internal routes. */
-export async function startIntern(service: string, nav: NavGroup[], routes: Route[], roles: string[]) {
+export interface InternOptions {
+  /** refresh loads counters and other data of the sidebar: at the start and after every change (event "fv-changed"). */
+  refresh?: () => Promise<void>
+  /** search is the search field in the header. */
+  search?: () => TemplateResult
+}
+
+/** startIntern loads the person, then renders the sidebar and the internal routes. nav may be a function
+ * when entries depend on loaded data. */
+export async function startIntern(service: string, nav: NavGroup[] | (() => NavGroup[]), routes: Route[], roles: string[], opts: InternOptions = {}) {
   const body = document.body
   trackHeading(service)
   let me
@@ -218,15 +251,25 @@ export async function startIntern(service: string, nav: NavGroup[], routes: Rout
     )
     return
   }
-  const groups = nav
-    .filter((g) => allowed(g.roles))
-    .map((g) => ({ ...g, items: g.items.filter((n) => allowed(n.roles)) }))
-    .filter((g) => g.items.length > 0)
-  const first = groups[0]?.items[0]?.href
-  const draw = () => {
+  const groupsNow = () =>
+    (typeof nav === 'function' ? nav() : nav)
+      .filter((g) => allowed(g.roles))
+      .map((g) => ({ ...g, items: g.items.filter((n) => allowed(n.roles)) }))
+      .filter((g) => g.items.length > 0)
+  const first = groupsNow()[0]?.items[0]?.href
+  // The page is keyed by the address at navigation time. Filters written with setQuery and redraws
+  // for new counters keep the page and its state.
+  let key = ''
+  let content: TemplateResult | null = null
+  const route = () => {
     // People with only the ops group have no start page of their own.
     if ((location.pathname === '/internal' || location.pathname === '/internal/') && first && first !== '/internal/') history.replaceState(null, '', first)
-    const content = resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`
+    content = resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`
+    key = location.pathname + location.search
+    draw()
+  }
+  const draw = () => {
+    const groups = groupsNow()
     const p = location.pathname
     render(
       html`<fv-seite service=${service} variant="intern">
@@ -235,20 +278,27 @@ export async function startIntern(service: string, nav: NavGroup[], routes: Rout
             (g, i) => html`<div class="nav-group ${g.variant ?? ''}">
               <span class="nav-title" id=${`nav-${i}`}>${g.label}</span>
               <ul aria-labelledby=${`nav-${i}`}>
-                ${g.items.map((n) => html`<li><a href=${n.href} aria-current=${isActive(n, p) ? 'page' : 'false'}>${n.label}</a></li>`)}
+                ${g.items.map((n) => html`<li><a href=${n.href} aria-current=${isActive(n, p) ? 'page' : 'false'}>${n.label}${n.count ? html` <span class="nav-count">${n.count}<span class="visually-hidden"> offen</span></span>` : nothing}</a></li>`)}
               </ul>
             </div>`,
           )}
         </nav>
+        ${opts.search ? html`<div slot="search" class="header-search">${opts.search()}</div>` : nothing}
         <span slot="account" class="account">${currentMe()?.name}
           <button type="button" class="header-link" @click=${signOut}>Abmelden</button></span>
-        ${keyed(p + location.search, content)}
+        ${keyed(key, content)}
       </fv-seite>`,
       body,
     )
   }
-  onRoute(draw)
-  draw()
+  onRoute(route)
+  route()
+  if (opts.refresh) {
+    const refresh = opts.refresh
+    const again = () => void refresh().then(draw, draw)
+    document.addEventListener('fv-changed', again)
+    again()
+  }
 }
 
 /** trapField is the hidden "webseite" field. People never see it; bots that fill every input do, and the server rejects them. */

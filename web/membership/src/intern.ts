@@ -1,9 +1,12 @@
 import '../../ui/src/styles.css'
+import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
 import { api, query, hasRole, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
-import { navigate, searchParam } from '../../ui/src/router'
+import { navigate } from '../../ui/src/router'
+import { badge, toolbar, searchField, filterChips, queryState, writeQuery, debounce } from '../../ui/src/list'
+import { actionLabel, fieldLabels } from '../../ui/src/labels'
 import { defineOps, opsRoutes, opsNav, FvTexts } from '../../ui/src/ops'
 import { toast, confirmDialog } from '../../ui/src/feedback'
 import type { Column } from '../../ui/src/elements'
@@ -82,25 +85,77 @@ interface AppRow extends Person {
   moegliche_dubletten?: Duplicate[]
 }
 
-class MvApplications extends Page {
-  rows: AppRow[] = []
-  status = searchParam('status') || 'offen'
+const openApp = (a: { status: string }) => a.status === 'eingegangen' || a.status === 'in_pruefung'
+const openCancel = (c: { status: string }) => c.status === 'eingegangen' || c.status === 'zugeordnet'
+const statusBadge = (s: string) => badge(s, label(s))
+const appColumns: Column<AppRow>[] = [
+  { key: 'nachname', label: 'Name', value: (a) => `${a.nachname}, ${a.vorname}` },
+  { key: 'eingang', label: 'Eingang', value: (a) => instant(a.eingang), sortValue: (a) => a.eingang, numeric: true },
+  { key: 'status', label: 'Status', render: (a) => statusBadge(a.status), value: (a) => label(a.status) },
+  { key: 'ort', label: 'Ort', value: (a) => `${a.plz} ${a.ort}` },
+]
+const cancelColumns: Column<Cancellation>[] = [
+  { key: 'nachname', label: 'Name', value: (c) => `${c.nachname}, ${c.vorname}` },
+  { key: 'eingang', label: 'Eingang', value: (c) => instant(c.eingang), sortValue: (c) => c.eingang, numeric: true },
+  { key: 'status', label: 'Status', render: (c) => statusBadge(c.status), value: (c) => label(c.status) },
+  { key: 'mitgliedsnummer_angabe', label: 'Angabe', value: (c) => (c.mitgliedsnummer_angabe ? `Nr. ${c.mitgliedsnummer_angabe}` : '') },
+  { key: 'quelle', label: 'Quelle', value: (c) => (c.quelle === 'papier' ? 'Papier' : c.quelle === 'formular' ? 'Formular' : c.quelle), priority: 3 },
+]
+
+/** StatusList is a list with a name search and status chips, filtered in the browser. */
+abstract class StatusList<T extends { status: string; vorname: string; nachname: string }> extends Page {
+  rows: T[] = []
+  defaults = { status: 'offen', suche: '', sortierung: '-eingang' }
+  q = queryState(this.defaults)
+  private typed = debounce((v: string) => this.set({ suche: v }))
+  abstract isOpen: (r: T) => boolean
+  abstract statuses: string[]
+  abstract text: (r: T) => string
+  hasData() {
+    return true
+  }
+  set(change: Partial<typeof this.q>) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    this.requestUpdate()
+  }
+  shown() {
+    const s = this.q.suche.trim().toLowerCase()
+    return this.rows.filter((r) => (this.q.status === 'alle' || (this.q.status === 'offen' ? this.isOpen(r) : r.status === this.q.status)) && this.text(r).toLowerCase().includes(s))
+  }
+  bar(searchLabel: string) {
+    const rows = this.shown()
+    const count = (s: string) => this.rows.filter((r) => r.status === s).length
+    return toolbar(
+      html`${searchField(searchLabel, this.q.suche, (v) => this.typed(v))}
+        ${filterChips('Status', 'status', [
+          { value: 'offen', label: 'Offen', count: this.rows.filter((r) => this.isOpen(r)).length },
+          { value: 'alle', label: 'Alle', count: this.rows.length },
+          ...this.statuses.map((s) => ({ value: s, label: label(s).replace(/^./, (c) => c.toUpperCase()), count: count(s) })),
+        ], this.q.status, (v) => this.set({ status: v }))}
+        ${this.q.suche || this.q.status !== 'offen' ? html`<button type="button" class="link reset" @click=${() => this.set({ ...this.defaults, sortierung: this.q.sortierung })}>Filter zurücksetzen</button>` : nothing}`,
+      `${rows.length} ${rows.length === 1 ? 'Eintrag' : 'Einträge'}`,
+    )
+  }
+  empty(none: string) {
+    return this.rows.length === 0 || (!this.q.suche && this.q.status === 'offen')
+      ? none
+      : html`Kein Treffer${this.q.suche ? ` für ‚${this.q.suche}‘` : ''}. <button type="button" class="link" @click=${() => this.set({ ...this.defaults, status: 'alle' })}>Filter zurücksetzen</button>`
+  }
+}
+
+class MvApplications extends StatusList<AppRow> {
+  statuses = ['eingegangen', 'in_pruefung', 'aufgenommen', 'abgelehnt', 'zurueckgezogen']
+  isOpen = openApp
+  text = (a: AppRow) => `${a.vorname} ${a.nachname} ${a.nachname}, ${a.vorname} ${a.plz} ${a.ort}`
   async load() {
-    const all = await api.get<AppRow[]>(`/internal/applications${query({ status: this.status === 'offen' ? '' : this.status })}`)
-    this.rows = this.status === 'offen' ? all.filter((a) => a.status === 'eingegangen' || a.status === 'in_pruefung') : all
+    this.rows = await api.get<AppRow[]>('/internal/applications')
   }
   view() {
-    return html`<h1>Anträge</h1>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-auswahl label="Status" .value=${this.status} @change=${(e: Event) => { this.status = val(e); void this.reload() }}
-          .options=${[{ value: 'offen', label: 'offen' }, { value: '', label: 'alle' }, ...['eingegangen', 'in_pruefung', 'aufgenommen', 'abgelehnt', 'zurueckgezogen'].map((s) => ({ value: s, label: label(s) }))]}></fv-auswahl>
-      </form>
-      <fv-tabelle empty="Keine Anträge." .columns=${[
-        { key: 'nachname', label: 'Name', render: (a: AppRow) => html`<a href=${`/internal/applications/${a.id}`}>${a.nachname}, ${a.vorname}</a>`, value: (a: AppRow) => `${a.nachname} ${a.vorname}` },
-        { key: 'ort', label: 'Ort', value: (a: AppRow) => `${a.plz} ${a.ort}` },
-        { key: 'status', label: 'Status', value: (a: AppRow) => label(a.status) },
-        { key: 'eingang', label: 'Eingang', value: (a: AppRow) => instant(a.eingang) },
-      ] as Column<AppRow>[]} .rows=${this.rows}></fv-tabelle>`
+    return html`<div class="page-head"><h1>Anträge</h1><p class="buttons"><a class="button primary" href="/internal/members/new">Papierantrag erfassen</a></p></div>
+      ${this.bar('Name oder Ort')}
+      <fv-tabelle label="Anträge" .empty=${this.empty('Keine offenen Anträge.')} .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(a: AppRow) => a.id} .rowHref=${(a: AppRow) => `/internal/applications/${a.id}`} .columns=${appColumns} .rows=${this.shown()}></fv-tabelle>`
   }
 }
 
@@ -166,40 +221,49 @@ interface LogEntry {
 class MvMembers extends Page {
   rows: MemberRow[] = []
   total = 0
-  q = { suche: searchParam('suche'), status: '', sortierung: 'nachname' }
+  defaults = { suche: '', status: 'alle', sortierung: 'nachname' }
+  q = queryState(this.defaults)
+  private typed = debounce((v: string) => this.set({ suche: v }, true))
+  /** server are the filters the API and the export take. */
+  private server() {
+    return { suche: this.q.suche.trim(), status: this.q.status === 'alle' ? '' : this.q.status, sortierung: this.q.sortierung }
+  }
   async load() {
-    const r = await api.get<{ eintraege: MemberRow[]; gesamt: number }>(`/internal/members${query(this.q)}`)
+    const r = await api.get<{ eintraege: MemberRow[]; gesamt: number }>(`/internal/members${query(this.server())}`)
     this.rows = r.eintraege
     this.total = r.gesamt
   }
   hasData() {
     return true
   }
+  private set(change: Partial<typeof this.q>, server = false) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    if (server) void this.reload()
+    else this.requestUpdate()
+  }
   view() {
-    const set = (k: keyof typeof this.q) => (e: Event) => {
-      this.q[k] = val(e)
-      void this.reload()
-    }
-    return html`<h1>Mitglieder</h1>
-      <p class="no-print"><a href="/internal/members/new">Papierantrag erfassen</a> · <a href="/internal/former">Ehemalige</a></p>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Suche" type="search" hint="Name, Nummer, E-Mail oder Ort" .value=${this.q.suche} @change=${set('suche')}></fv-feld>
-        <fv-auswahl label="Status" .value=${this.q.status} .options=${[{ value: '', label: 'alle' }, { value: 'aktiv', label: 'aktiv' }, { value: 'gekuendigt', label: 'gekündigt' }]} @change=${set('status')}></fv-auswahl>
-      </form>
-      ${stamp()}<p>${this.total} Mitglieder</p>
-      <fv-tabelle empty="Keine Mitglieder gefunden." .columns=${[
-        { key: 'mitgliedsnummer', label: 'Nr.' },
-        { key: 'nachname', label: 'Name', render: (m: MemberRow) => html`<a href=${`/internal/members/${m.id}`}>${m.nachname}, ${m.vorname}</a>`, value: (m: MemberRow) => `${m.nachname} ${m.vorname}` },
-        { key: 'ort', label: 'Anschrift', value: (m: MemberRow) => `${m.strasse}, ${m.plz} ${m.ort}`, sortValue: (m: MemberRow) => `${m.ort} ${m.strasse}` },
-        { key: 'email', label: 'E-Mail' },
-        { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am), sortValue: (m: MemberRow) => m.eintritt_am },
-        { key: 'status', label: 'Status', value: (m: MemberRow) => `${label(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}`, sortValue: (m: MemberRow) => m.status },
-      ] as Column<MemberRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.q.sortierung = e.detail; this.requestUpdate() }}></fv-tabelle>
-      <p class="buttons no-print">
-        <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/internal/export/members.xlsx${query(this.q)}`}>Export (.xlsx)</a>
-        ${canBank() ? html`<a class="button" download href=${`/api/v1/internal/export/members.xlsx${query({ ...this.q, bank: '1' })}`}>Export mit Bankdaten</a>` : nothing}
-      </p>`
+    return html`<div class="page-head"><h1>Mitglieder</h1><p class="buttons"><a class="button primary" href="/internal/members/new">Papierantrag erfassen</a></p></div>
+      ${toolbar(
+        html`${searchField('Suche', this.q.suche, (v) => this.typed(v), 'Name, Nummer, E-Mail oder Ort')}
+          ${filterChips('Status', 'status', [{ value: 'aktiv', label: 'Aktiv' }, { value: 'gekuendigt', label: 'Gekündigt' }, { value: 'alle', label: 'Alle' }], this.q.status, (v) => this.set({ status: v }, true))}
+          ${this.q.suche || this.q.status !== 'alle' ? html`<button type="button" class="link reset" @click=${() => this.set({ ...this.defaults, sortierung: this.q.sortierung }, true)}>Filter zurücksetzen</button>` : nothing}`,
+        `${this.total} Mitglieder`,
+        html`<button type="button" @click=${() => window.print()}>Drucken</button>
+          <a class="button" download href=${`/api/v1/internal/export/members.xlsx${query(this.server())}`}>Export (.xlsx)</a>
+          ${canBank() ? html`<a class="button" download href=${`/api/v1/internal/export/members.xlsx${query({ ...this.server(), bank: '1' })}`}>Export mit Bankdaten</a>` : nothing}`,
+      )}
+      ${stamp()}
+      <fv-tabelle label="Mitglieder" .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .empty=${this.q.suche || this.q.status !== 'alle' ? html`Kein Treffer${this.q.suche ? ` für ‚${this.q.suche}‘` : ''}. <button type="button" class="link" @click=${() => this.set({ ...this.defaults }, true)}>Filter zurücksetzen</button>` : 'Noch keine Mitglieder.'}
+        .rowKey=${(m: MemberRow) => m.id} .rowHref=${(m: MemberRow) => `/internal/members/${m.id}`} .columns=${[
+          { key: 'nachname', label: 'Name', value: (m: MemberRow) => `${m.nachname}, ${m.vorname}` },
+          { key: 'mitgliedsnummer', label: 'Nr.', numeric: true },
+          { key: 'ort', label: 'Anschrift', value: (m: MemberRow) => `${m.strasse}, ${m.plz} ${m.ort}`, sortValue: (m: MemberRow) => `${m.ort} ${m.strasse}` },
+          { key: 'email', label: 'E-Mail', priority: 3 },
+          { key: 'eintritt_am', label: 'Eintritt', value: (m: MemberRow) => day(m.eintritt_am), sortValue: (m: MemberRow) => m.eintritt_am, numeric: true, priority: 3 },
+          { key: 'status', label: 'Status', render: (m: MemberRow) => html`${statusBadge(m.status)}${m.austritt_am ? ` zum ${day(m.austritt_am)}` : ''}`, value: (m: MemberRow) => label(m.status), sortValue: (m: MemberRow) => m.status },
+        ] as Column<MemberRow>[]} .rows=${this.rows}></fv-tabelle>`
   }
 }
 
@@ -286,7 +350,7 @@ class MvRecord extends Page {
         : nothing}
       <h2>Verlauf</h2>
       ${this.history.length
-        ? html`<ul>${this.history.map((h) => html`<li>${instant(h.zeit)}: ${h.aktion.replaceAll('_', ' ')}${h.felder?.length ? ` (${h.felder.join(', ')})` : ''}, ${h.person || 'System'}</li>`)}</ul>`
+        ? html`<ul>${this.history.map((h) => html`<li>${instant(h.zeit)}: ${actionLabel(h.aktion)}${h.felder?.length ? ` (${fieldLabels(h.felder)})` : ''}, ${h.person || 'System'}</li>`)}</ul>`
         : html`<p>Noch keine Einträge.</p>`}`
   }
 }
@@ -382,26 +446,18 @@ class MvMemberNew extends Page {
   }
 }
 
-class MvCancellations extends Page {
-  rows: Cancellation[] = []
-  status = 'offen'
+class MvCancellations extends StatusList<Cancellation> {
+  statuses = ['eingegangen', 'zugeordnet', 'bestaetigt', 'zurueckgewiesen']
+  isOpen = openCancel
+  text = (c: Cancellation) => `${c.vorname} ${c.nachname} ${c.nachname}, ${c.vorname} ${c.mitgliedsnummer_angabe}`
   async load() {
-    const all = await api.get<Cancellation[]>(`/internal/cancellations${query({ status: this.status === 'offen' ? '' : this.status })}`)
-    this.rows = this.status === 'offen' ? all.filter((c) => c.status === 'eingegangen' || c.status === 'zugeordnet') : all
+    this.rows = await api.get<Cancellation[]>('/internal/cancellations')
   }
   view() {
-    return html`<h1>Kündigungen</h1>
-      <p class="no-print"><a href="/internal/cancellations/new">Papierkündigung erfassen</a></p>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-auswahl label="Status" .value=${this.status} @change=${(e: Event) => { this.status = val(e); void this.reload() }}
-          .options=${[{ value: 'offen', label: 'offen' }, { value: '', label: 'alle' }, ...['eingegangen', 'zugeordnet', 'bestaetigt', 'zurueckgewiesen'].map((s) => ({ value: s, label: label(s) }))]}></fv-auswahl>
-      </form>
-      <fv-tabelle empty="Keine Kündigungen." .columns=${[
-        { key: 'nachname', label: 'Name', render: (c: Cancellation) => html`<a href=${`/internal/cancellations/${c.id}`}>${c.nachname}, ${c.vorname}</a>`, value: (c: Cancellation) => `${c.nachname} ${c.vorname}` },
-        { key: 'status', label: 'Status', value: (c: Cancellation) => label(c.status) },
-        { key: 'quelle', label: 'Quelle' },
-        { key: 'eingang', label: 'Eingang', value: (c: Cancellation) => instant(c.eingang) },
-      ] as Column<Cancellation>[]} .rows=${this.rows}></fv-tabelle>`
+    return html`<div class="page-head"><h1>Kündigungen</h1><p class="buttons"><a class="button primary" href="/internal/cancellations/new">Papierkündigung erfassen</a></p></div>
+      ${this.bar('Name')}
+      <fv-tabelle label="Kündigungen" .empty=${this.empty('Keine offenen Kündigungen.')} .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(c: Cancellation) => c.id} .rowHref=${(c: Cancellation) => `/internal/cancellations/${c.id}`} .columns=${cancelColumns} .rows=${this.shown()}></fv-tabelle>`
   }
 }
 
@@ -495,31 +551,41 @@ interface FormerRow {
 
 class MvFormerMembers extends Page {
   rows: FormerRow[] = []
-  search = ''
-  order = '-austritt_am'
+  defaults = { suche: '', sortierung: '-austritt_am' }
+  q = queryState(this.defaults)
+  private typed = debounce((v: string) => this.set({ suche: v }, true))
+  private server() {
+    return { suche: this.q.suche.trim(), sortierung: this.q.sortierung }
+  }
   async load() {
-    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/internal/former${query({ suche: this.search, sortierung: this.order })}`)).eintraege
+    this.rows = (await api.get<{ eintraege: FormerRow[] }>(`/internal/former${query(this.server())}`)).eintraege
   }
   hasData() {
     return true
   }
+  private set(change: Partial<typeof this.q>, server = false) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    if (server) void this.reload()
+    else this.requestUpdate()
+  }
   view() {
     return html`<h1>Ehemalige Mitglieder</h1>
       <p class="hint">Nur Name, Nummer und Zeitraum bleiben für die Aufbewahrungsfrist erhalten.</p>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Suche" type="search" .value=${this.search} @change=${(e: Event) => { this.search = val(e); void this.reload() }}></fv-feld>
-      </form>
-      <fv-tabelle empty="Keine Einträge." .columns=${[
-        { key: 'mitgliedsnummer', label: 'Nr.' },
-        { key: 'nachname', label: 'Name', value: (r: FormerRow) => `${r.nachname}, ${r.vorname}` },
-        { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am), sortValue: (r: FormerRow) => r.eintritt_am },
-        { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am), sortValue: (r: FormerRow) => r.austritt_am },
-      ] as Column<FormerRow>[]} .rows=${this.rows} @sort=${(e: CustomEvent<string>) => { this.order = e.detail; this.requestUpdate() }}></fv-tabelle>
+      ${toolbar(
+        searchField('Suche', this.q.suche, (v) => this.typed(v), 'Name oder Nummer'),
+        `${this.rows.length} ${this.rows.length === 1 ? 'Eintrag' : 'Einträge'}`,
+        html`<button type="button" @click=${() => window.print()}>Drucken</button>
+          <a class="button" download href=${`/api/v1/internal/export/former.xlsx${query(this.server())}`}>Export (.xlsx)</a>`,
+      )}
       ${stamp()}
-      <p class="buttons no-print">
-        <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/internal/export/former.xlsx${query({ suche: this.search, sortierung: this.order })}`}>Export (.xlsx)</a>
-      </p>`
+      <fv-tabelle label="Ehemalige" .empty=${this.q.suche ? `Kein Treffer für ‚${this.q.suche}‘.` : 'Keine Einträge.'} .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(r: FormerRow) => r.id} .columns=${[
+          { key: 'nachname', label: 'Name', value: (r: FormerRow) => `${r.nachname}, ${r.vorname}` },
+          { key: 'mitgliedsnummer', label: 'Nr.', numeric: true },
+          { key: 'eintritt_am', label: 'Eintritt', value: (r: FormerRow) => day(r.eintritt_am), sortValue: (r: FormerRow) => r.eintritt_am, numeric: true },
+          { key: 'austritt_am', label: 'Austritt', value: (r: FormerRow) => day(r.austritt_am), sortValue: (r: FormerRow) => r.austritt_am, numeric: true },
+        ] as Column<FormerRow>[]} .rows=${this.rows}></fv-tabelle>`
   }
 }
 

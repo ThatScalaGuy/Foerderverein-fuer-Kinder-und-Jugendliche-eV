@@ -42,7 +42,7 @@ test('sidebar: the ops group sees only "Betrieb" and starts there', async ({ pag
 
 test('old mailing paths lead to /internal/mailings', async ({ page }) => {
   const mailing = { id: 'm1', betreff: 'Sommerfest', text: 'Hallo', zielgruppe: 'mitglieder', zielgruppe_name: 'Mitglieder', status: 'done',
-    empfaenger_anzahl: 3, erstellt_von: 'Anna', erstellt: '2027-03-01T08:00:00Z', zustellung: [], fehler: [{ id: 'o1', empfaenger: 'x@example.org', status: 'failed', fehlercode: 'timeout' }] }
+    empfaenger_anzahl: 3, erstellt_von: 'Anna', erstellt: '2027-03-01T08:00:00Z', zustellung: [], fehler: [{ id: 'o1', empfaenger: 'x@example.org', status: 'failed', fehlercode: 'dial tcp 10.0.0.5:587: i/o timeout' }] }
   await mockApi(page, { 'GET /internal/me': board, 'GET /internal/mailings': [mailing], 'GET /internal/mailings/m1': mailing })
   await page.goto('/internal/outbox')
   await expect(page).toHaveURL(/\/internal\/mailings$/)
@@ -51,7 +51,7 @@ test('old mailing paths lead to /internal/mailings', async ({ page }) => {
   await expect(page).toHaveURL(/\/internal\/mailings\/m1$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Sommerfest' })).toBeVisible()
   // Retrying a delivery is an ops action.
-  await expect(page.getByText('x@example.org: timeout')).toBeVisible()
+  await expect(page.getByText('x@example.org: Mailserver antwortet nicht')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Erneut' })).toHaveCount(0)
 })
 
@@ -110,16 +110,16 @@ test('ops: the status page shows lights and readable numbers, every sub-page is 
     aeltester_offener_auftrag_minuten: 3,
     letzte_sicherung: hoursAgo(2),
     fristen: [
-      { datenart: 'members', beschreibung: 'Ehemalige', tage: 365, freigegeben: false, faellig: 14, letzte_anzahl: 0 },
+      { datenart: 'former_members', beschreibung: 'Name und Zeitraum nach dem Austritt', tage: 365, freigegeben: false, faellig: 14, letzte_anzahl: 0 },
       { datenart: 'applications', beschreibung: 'Anträge', tage: 90, freigegeben: true, faellig: 0, letzte_anzahl: 3 },
     ],
     sitzungen: [{ person: 'p1', name: 'Anna', anzahl: 1, zuletzt_genutzt: hoursAgo(1) }],
     dienst: { mitglieder: 3, offene_antraege: 1, neue_kennzahl: 7 },
   }
-  const failed = [{ id: 'o1', empfaenger: 'a@example.org', vorlage: 'welcome', status: 'failed', versuche: 2, fehlercode: 'timeout', erstellt: hoursAgo(3) }]
+  const failed = [{ id: 'o1', empfaenger: 'a@example.org', vorlage: 'welcome', status: 'failed', versuche: 2, fehlercode: 'dial tcp 10.0.0.5:587: i/o timeout', erstellt: hoursAgo(3) }]
   await mockApi(page, {
     'GET /internal/me': ops, 'GET /internal/ops': data, 'GET /internal/outbox/failed': failed,
-    'GET /internal/ops/log': [{ zeit: hoursAgo(1), person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: 'm1', felder: ['ort'] }],
+    'GET /internal/ops/log': [{ zeit: hoursAgo(1), person: 'Anna', aktion: 'stammdaten_geaendert', objekt_art: 'members', objekt_id: 'm1', felder: ['city'] }],
   })
   await page.goto('/internal/ops')
   await expect(page.getByText('Betrieb. Technischer Bereich. Aktionen hier wirken auf den ganzen Dienst.')).toBeVisible()
@@ -160,7 +160,7 @@ test('ops: the status page shows lights and readable numbers, every sub-page is 
 test('ops: lights turn red for abandoned mail, an old backup and a missing period', async ({ page }) => {
   const data = {
     postausgang: [{ status: 'abandoned', anzahl: 1 }], aeltester_offener_auftrag_minuten: 5, letzte_sicherung: hoursAgo(60),
-    fristen: [{ datenart: 'members', beschreibung: 'Ehemalige', tage: null, freigegeben: false, faellig: 0, letzte_anzahl: 0 }], sitzungen: [],
+    fristen: [{ datenart: 'former_members', beschreibung: 'Name und Zeitraum nach dem Austritt', tage: null, freigegeben: false, faellig: 0, letzte_anzahl: 0 }], sitzungen: [],
   }
   await mockApi(page, { 'GET /internal/me': ops, 'GET /internal/ops': data })
   await page.goto('/internal/ops')
@@ -171,10 +171,10 @@ test('ops: lights turn red for abandoned mail, an old backup and a missing perio
 test('ops: every write asks first and sends only after the confirmation', async ({ page }) => {
   const posts: string[] = []
   const data = {
-    postausgang: [{ status: 'failed', anzahl: 2 }], fristen: [{ datenart: 'members', beschreibung: 'Ehemalige', tage: 365, freigegeben: false, faellig: 4, letzte_anzahl: 0 }],
+    postausgang: [{ status: 'failed', anzahl: 2 }], fristen: [{ datenart: 'former_members', beschreibung: 'Name und Zeitraum nach dem Austritt', tage: 365, freigegeben: false, faellig: 4, letzte_anzahl: 0 }],
     sitzungen: [{ person: 'p2', name: 'Bea', anzahl: 2, zuletzt_genutzt: '2027-03-01T08:00:00Z' }],
   }
-  const failed = ['o1', 'o2'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'timeout', erstellt: '2027-03-01T08:00:00Z' }))
+  const failed = ['o1', 'o2'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'dial tcp 10.0.0.5:587: i/o timeout', erstellt: '2027-03-01T08:00:00Z' }))
   const post = (name: string, status = 204) => (route: Route, body: unknown) => {
     posts.push(body ? `${name} ${JSON.stringify(body)}` : name)
     return status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { fehler: 'verboten', meldung: 'Dafür fehlt Ihnen die Berechtigung.' } })
@@ -182,8 +182,8 @@ test('ops: every write asks first and sends only after the confirmation', async 
   await mockApi(page, {
     'GET /internal/me': ops, 'GET /internal/ops': data, 'GET /internal/outbox/failed': failed,
     'POST /internal/ops/end-sessions': post('end', 403),
-    'POST /internal/ops/retention/members/release': post('release'),
-    'PUT /internal/ops/retention/members': post('put'),
+    'POST /internal/ops/retention/former_members/release': post('release'),
+    'PUT /internal/ops/retention/former_members': post('put'),
     'POST /internal/outbox/o1/retry': post('retry o1'),
     'POST /internal/outbox/o2/retry': post('retry o2'),
   })
@@ -210,7 +210,7 @@ test('ops: every write asks first and sends only after the confirmation', async 
   posts.length = 0
   await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: 'Fristen' }).click()
   await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
-  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Löschlauf für ‚Ehemalige‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: 4.')
+  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Löschlauf für ‚Ehemalige Mitglieder‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: 4.')
   await dialog(page, 'Löschlauf freigeben?').getByRole('button', { name: 'Abbrechen' }).click()
   expect(posts).toEqual([])
   await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
@@ -220,15 +220,18 @@ test('ops: every write asks first and sends only after the confirmation', async 
 
   posts.length = 0
   await page.getByRole('button', { name: 'Frist ändern' }).click()
-  const frist = dialog(page, 'Frist für Ehemalige')
+  const frist = dialog(page, 'Frist für Ehemalige Mitglieder')
   await expect(frist).toContainText('Beschluss des Vorstands nötig.')
   await frist.getByLabel('Frist in Tagen').fill('400')
   await frist.getByLabel('Beschlossen am').fill('2027-02-01')
   await frist.getByRole('button', { name: 'Speichern' }).click()
-  await expect.poll(() => posts).toEqual(['put {"tage":400,"beschlossen_am":"2027-02-01","beschreibung":"Ehemalige"}'])
+  await expect.poll(() => posts).toEqual(['put {"tage":400,"beschlossen_am":"2027-02-01","beschreibung":"Name und Zeitraum nach dem Austritt"}'])
 
   posts.length = 0
   await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: /^Postausgang/ }).click()
+  // The mailer text becomes a readable reason, the raw text stays below it.
+  await expect(page.getByRole('row', { name: /o1@example.org/ })).toContainText('Mailserver antwortet nicht')
+  await expect(page.getByRole('row', { name: /o1@example.org/ })).toContainText('i/o timeout')
   await page.getByRole('button', { name: 'Alle 2 erneut senden' }).click()
   await expect(dialog(page, 'Mails erneut senden?')).toContainText('2 Mails erneut senden?')
   await dialog(page, 'Mails erneut senden?').getByRole('button', { name: 'Abbrechen' }).click()
@@ -247,7 +250,7 @@ test('ops: every write asks first and sends only after the confirmation', async 
 
 test('ops: the change log filters on the server and pages', async ({ page }) => {
   const asked: string[] = []
-  const entry = (i: number) => ({ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: `m${i}`, felder: ['ort'] })
+  const entry = (i: number) => ({ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'stammdaten_geaendert', objekt_art: 'members', objekt_id: `m${i}`, felder: ['city'] })
   await mockApi(page, {
     'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen: [], sitzungen: [] },
     'GET /internal/ops/log': (route: Route) => {
@@ -257,11 +260,13 @@ test('ops: the change log filters on the server and pages', async ({ page }) => 
     },
   })
   await page.goto('/internal/ops/log')
-  await expect(page.getByText('members m99')).toBeVisible()
+  await expect(page.getByText('Mitglied m99')).toBeVisible()
+  await expect(page.getByRole('row', { name: /Mitglied m99/ })).toContainText('Stammdaten geändert')
+  await expect(page.getByRole('row', { name: /Mitglied m99/ })).toContainText('Ort')
   await page.getByRole('button', { name: 'Ältere' }).click()
   await expect(page.getByText('Seite 2')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ältere' })).toBeDisabled()
-  await page.getByLabel('Objektart').fill('members')
+  await page.getByLabel('Objektart').selectOption('members')
   await page.getByLabel('Objekt-ID').fill('m7')
   await page.getByRole('button', { name: 'Filtern' }).click()
   await expect(page.getByText('Seite 1')).toBeVisible()
@@ -276,20 +281,20 @@ test('the member record still shows its history to the board without the ops gro
     'GET /internal/members/m1': { mitglied: member, notiz: '', angehoerige: [], kuendigungen: null },
     'GET /internal/ops/log': (route: Route) => {
       asked = new URL(route.request().url()).search
-      return route.fulfill({ json: [{ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: 'm1', felder: ['ort'] }] })
+      return route.fulfill({ json: [{ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'stammdaten_geaendert', objekt_art: 'members', objekt_id: 'm1', felder: ['city'] }] })
     },
   })
   await page.goto('/internal/members/m1')
   await expect(page.getByRole('heading', { level: 2, name: 'Verlauf' })).toBeVisible()
-  await expect(page.getByText('member updated (ort), Anna')).toBeVisible()
+  await expect(page.getByText('Stammdaten geändert (Ort), Anna')).toBeVisible()
   expect(asked).toBe('?objekt_art=members&objekt_id=m1')
   await expect(page.getByRole('navigation', { name: 'Hauptmenü' }).getByText('Betrieb')).toHaveCount(0)
 })
 
 test('ops: retention dialog starts clean, partial bulk retry reports and reloads', async ({ page }) => {
   let loads = 0
-  const fristen = ['members', 'applications'].map((d) => ({ datenart: d, beschreibung: d === 'members' ? 'Ehemalige' : 'Anträge', tage: 365, freigegeben: true, faellig: 0, letzte_anzahl: 0 }))
-  const failed = ['o1', 'o2', 'o3'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'timeout', erstellt: '2027-03-01T08:00:00Z' }))
+  const fristen = ['former_members', 'applications'].map((d) => ({ datenart: d, beschreibung: d === 'former_members' ? 'Name und Zeitraum nach dem Austritt' : 'Anträge', tage: 365, freigegeben: true, faellig: 0, letzte_anzahl: 0 }))
+  const failed = ['o1', 'o2', 'o3'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'dial tcp 10.0.0.5:587: i/o timeout', erstellt: '2027-03-01T08:00:00Z' }))
   const fail = (route: Route) => route.fulfill({ status: 503, json: { fehler: 'stoerung', meldung: 'Störung.' } })
   await mockApi(page, {
     'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen, sitzungen: [] },
@@ -297,20 +302,20 @@ test('ops: retention dialog starts clean, partial bulk retry reports and reloads
       loads++
       return route.fulfill({ json: failed })
     },
-    'PUT /internal/ops/retention/members': (route: Route) => route.fulfill({ status: 400, json: { fehler: 'validierung', meldung: 'Bitte prüfen.', felder: { tage: 'ungueltig' } } }),
+    'PUT /internal/ops/retention/former_members': (route: Route) => route.fulfill({ status: 400, json: { fehler: 'validierung', meldung: 'Bitte prüfen.', felder: { tage: 'ungueltig' } } }),
     'POST /internal/outbox/o1/retry': (route: Route) => route.fulfill({ status: 204 }),
     'POST /internal/outbox/o2/retry': fail,
   })
   await page.goto('/internal/ops/retention')
   await page.getByRole('row', { name: /Ehemalige/ }).getByRole('button', { name: 'Frist ändern' }).click()
-  let frist = dialog(page, 'Frist für Ehemalige')
+  let frist = dialog(page, 'Frist für Ehemalige Mitglieder')
   await frist.getByLabel('Frist in Tagen').fill('3000')
   await frist.getByLabel('Beschlossen am').fill('2027-02-01')
   await frist.getByRole('button', { name: 'Speichern' }).click()
   await expect(frist.locator('.action-error')).toContainText('Tage: Bitte 0 bis 3650 Tage angeben.')
   await frist.getByRole('button', { name: 'Abbrechen' }).click()
   await page.getByRole('row', { name: /Anträge/ }).getByRole('button', { name: 'Frist ändern' }).click()
-  frist = dialog(page, 'Frist für Anträge')
+  frist = dialog(page, 'Frist für Mitgliedsanträge')
   await expect(frist.getByLabel('Beschlossen am')).toHaveValue('')
   await expect(frist.getByLabel('Frist in Tagen')).toHaveValue('365')
   await expect(page.locator('.action-error')).toHaveCount(0)
@@ -323,6 +328,69 @@ test('ops: retention dialog starts clean, partial bulk retry reports and reloads
   await expect(page.locator('fv-hinweise').getByText('1 von 3 neuen Versuchen geplant.')).toBeVisible()
   await expect.poll(() => loads).toBe(2)
   await expect(page.locator('.top-error, .action-error')).toContainText('Der Dienst antwortet gerade nicht.')
+})
+
+test('members list: search and status go to the server and stay in the address', async ({ page }) => {
+  const asked: string[] = []
+  const row = { id: 'm1', mitgliedsnummer: 12, vorname: 'Max', nachname: 'Muster', strasse: 'Weg 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', eintritt_am: '2020-01-01', status: 'aktiv', austritt_am: '' }
+  await mockApi(page, {
+    'GET /internal/me': board,
+    'GET /internal/members': (route: Route) => {
+      asked.push(new URL(route.request().url()).search)
+      return route.fulfill({ json: { eintraege: [row], gesamt: 1 } })
+    },
+    'GET /internal/members/m1': { mitglied: row, notiz: '', angehoerige: [], kuendigungen: null },
+  })
+  await page.goto('/internal/members')
+  await expect(page.getByRole('link', { name: 'Muster, Max' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Aktiv' }).check()
+  await page.getByLabel('Suche').fill('mus')
+  await expect.poll(() => asked.at(-1)).toBe('?suche=mus&status=aktiv&sortierung=nachname')
+  await expect(page).toHaveURL(/status=aktiv/)
+  await expect(page).toHaveURL(/suche=mus/)
+  await expect(page.getByRole('link', { name: 'Export (.xlsx)' })).toHaveAttribute('href', '/api/v1/internal/export/members.xlsx?suche=mus&status=aktiv&sortierung=nachname')
+  await page.getByRole('link', { name: 'Muster, Max' }).click()
+  await expect(page).toHaveURL(/\/internal\/members\/m1$/)
+  await page.goBack()
+  await expect(page.getByLabel('Suche')).toHaveValue('mus')
+  await expect(page.getByRole('radio', { name: 'Aktiv' })).toBeChecked()
+})
+
+test('applications list: open ones first, the status chips and the search filter at once', async ({ page }) => {
+  const app = (id: string, nachname: string, status: string) => ({ id, vorname: 'Ida', nachname, plz: '97276', ort: 'Margetshöchheim', status, eingang: '2027-03-01T08:00:00Z' })
+  await mockApi(page, {
+    'GET /internal/me': board,
+    'GET /internal/applications': [app('a1', 'Offen', 'eingegangen'), app('a2', 'Pruef', 'in_pruefung'), app('a3', 'Fertig', 'aufgenommen')],
+  })
+  await page.goto('/internal/applications')
+  await expect(page.getByRole('radio', { name: /Offen/ })).toBeChecked()
+  await expect(page.getByRole('link', { name: 'Offen, Ida' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pruef, Ida' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Fertig, Ida' })).toHaveCount(0)
+  await page.getByRole('radio', { name: /Alle/ }).check()
+  await page.getByLabel('Name oder Ort').fill('fert')
+  await expect(page.getByRole('link', { name: 'Fertig, Ida' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Offen, Ida' })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Eintrag' })).toHaveText('1 Eintrag')
+})
+
+test('a failed row action keeps its error box in its row after sorting', async ({ page }) => {
+  const fristen = ['applications', 'former_members'].map((d) => ({ datenart: d, beschreibung: '', tage: 365, freigegeben: false, faellig: 1, letzte_anzahl: 0 }))
+  await mockApi(page, {
+    'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen, sitzungen: [] },
+    'POST /internal/ops/retention/former_members/release': (route: Route) => route.fulfill({ status: 409, json: { fehler: 'konflikt', meldung: 'Schon freigegeben.' } }),
+  })
+  await page.goto('/internal/ops/retention')
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name })
+  await row('Ehemalige Mitglieder').getByRole('button', { name: 'Löschlauf freigeben' }).click()
+  await dialog(page, 'Löschlauf freigeben?').getByRole('button', { name: 'Löschlauf freigeben' }).click()
+  await expect(row('Ehemalige Mitglieder').locator('.action-error')).toBeVisible()
+  const first = () => page.locator('table tbody tr').first()
+  await expect(first()).toContainText('Mitgliedsanträge')
+  await page.getByRole('button', { name: /^Datenart/ }).click()
+  await expect(first()).toContainText('Ehemalige Mitglieder')
+  await expect(row('Ehemalige Mitglieder').locator('.action-error')).toBeVisible()
+  await expect(row('Mitgliedsanträge').locator('.action-error')).toHaveCount(0)
 })
 
 test('a dangerous question starts on Abbrechen, so Enter alone does nothing', async ({ page }) => {

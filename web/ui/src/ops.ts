@@ -6,6 +6,8 @@ import { Page } from './page'
 import { instant, fromLocalInput } from './format'
 import { navigate, alias } from './router'
 import { opsPages, opsPageRoutes, outboxStatus } from './betrieb'
+import { badge, toolbar, searchField, filterChips, queryState, writeQuery, debounce } from './list'
+import { mailError } from './labels'
 import type { Column, FvDialog } from './elements'
 
 export { opsNav } from './betrieb'
@@ -70,24 +72,48 @@ interface Mailing {
 }
 const mailingStatus: Record<string, string> = { draft: 'Entwurf', sending: 'wird versendet', done: 'versendet', cancelled: 'abgebrochen' }
 
+const mailingFilter: Record<string, (m: Mailing) => boolean> = { alle: () => true, entwurf: (m) => m.status === 'draft', versendet: (m) => m.status === 'done' || m.status === 'sending' }
+
 export class FvMailingList extends Page {
   list: Mailing[] = []
+  defaults = { status: 'alle', suche: '', sortierung: '-erstellt' }
+  q = queryState(this.defaults)
+  private typed = debounce((v: string) => this.set({ suche: v }))
   async load() {
     this.list = await api.get<Mailing[]>('/internal/mailings')
   }
+  hasData() {
+    return this.list.length > 0
+  }
+  private set(change: Partial<typeof this.q>) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    this.requestUpdate()
+  }
   view() {
-    return html`<h1>Rundmails</h1>
-      <p><a class="button primary" href="/internal/mailings/new">Neue Rundmail</a></p>
-      <fv-tabelle
+    const s = this.q.suche.trim().toLowerCase()
+    const rows = this.list.filter((m) => (mailingFilter[this.q.status] ?? mailingFilter.alle)(m) && m.betreff.toLowerCase().includes(s))
+    return html`<div class="page-head"><h1>Rundmails</h1><p class="buttons"><a class="button primary" href="/internal/mailings/new">Neue Rundmail</a></p></div>
+      ${toolbar(
+        html`${searchField('Betreff', this.q.suche, (v) => this.typed(v))}
+          ${filterChips('Status', 'status', [
+            { value: 'alle', label: 'Alle', count: this.list.length },
+            { value: 'entwurf', label: 'Entwurf', count: this.list.filter(mailingFilter.entwurf).length },
+            { value: 'versendet', label: 'Versendet', count: this.list.filter(mailingFilter.versendet).length },
+          ], this.q.status, (v) => this.set({ status: v }))}`,
+        `${rows.length} ${rows.length === 1 ? 'Rundmail' : 'Rundmails'}`,
+      )}
+      <fv-tabelle label="Rundmails" .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(m: Mailing) => m.id} .rowHref=${(m: Mailing) => `/internal/mailings/${m.id}`}
         .columns=${[
-          { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/internal/mailings/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
+          { key: 'betreff', label: 'Betreff' },
           { key: 'zielgruppe_name', label: 'Empfänger' },
-          { key: 'status', label: 'Status', value: (m: Mailing) => mailingStatus[m.status] ?? m.status },
-          { key: 'empfaenger_anzahl', label: 'Anzahl' },
-          { key: 'erstellt', label: 'Erstellt', value: (m: Mailing) => instant(m.erstellt) },
+          { key: 'status', label: 'Status', render: (m: Mailing) => badge(m.status, mailingStatus[m.status] ?? m.status), value: (m: Mailing) => mailingStatus[m.status] ?? m.status },
+          { key: 'empfaenger_anzahl', label: 'Anzahl', numeric: true },
+          { key: 'erstellt', label: 'Erstellt', value: (m: Mailing) => instant(m.erstellt), sortValue: (m: Mailing) => m.erstellt, numeric: true, priority: 3 },
         ] as Column<Mailing>[]}
-        .rows=${this.list}
-        empty="Noch keine Rundmail."
+        .rows=${rows}
+        .empty=${this.list.length ? `Kein Treffer${s ? ` für ‚${this.q.suche}‘` : ''}.` : 'Noch keine Rundmail.'}
       ></fv-tabelle>`
   }
 }
@@ -183,7 +209,7 @@ export class FvMailingDetail extends Page {
         : html`<h2>Zustellung</h2>
             <ul>${(m.zustellung ?? []).map((z) => html`<li>${outboxStatus[z.status] ?? z.status}: ${z.anzahl}</li>`)}</ul>
             ${(m.fehler ?? []).length
-              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} ${hasRole(...opsRoles) ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button>` : nothing}</li>`)}</ul>`
+              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${mailError(f.fehlercode)} <small class="raw">(${f.fehlercode})</small> ${hasRole(...opsRoles) ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button>` : nothing}</li>`)}</ul>`
               : nothing}`}
       <p><a href="/internal/mailings">Zurück zur Übersicht</a></p>`
   }

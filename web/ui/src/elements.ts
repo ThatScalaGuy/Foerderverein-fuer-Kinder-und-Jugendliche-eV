@@ -2,6 +2,7 @@
 // global styles work as plain HTML. Layout and dialog use shadow DOM with slots.
 
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit'
+import { repeat } from 'lit/directives/repeat.js'
 import { fieldMessage } from './errors'
 
 export class LightElement extends LitElement {
@@ -16,12 +17,22 @@ const nextId = () => `fv-${++seq}`
 /** fv-seite: page frame. variant "public": narrow header and content. variant "intern": sidebar from 900px,
  * drawer below. Slots: default (content), nav, search, account, footer. */
 export class FvLayout extends LitElement {
-  static properties = { service: {}, variant: {}, wide: { state: true } }
+  static properties = { service: {}, variant: {}, wide: { state: true }, searchOpen: { state: true } }
   declare service: string
   declare variant: 'public' | 'intern'
   declare wide: boolean
+  declare searchOpen: boolean
   private media = matchMedia('(min-width: 900px)')
   private onMedia = () => (this.wide = this.media.matches)
+  /** "/" puts the focus into the header search when no field is active. */
+  private onKey = (e: KeyboardEvent) => {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+    const a = document.activeElement as HTMLElement | null
+    if (a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName))) return
+    if (!this.querySelector('[slot="search"]')) return
+    e.preventDefault()
+    void this.focusSearch()
+  }
   static styles = css`
     :host { display: block; min-height: 100vh; }
     .skip { position: absolute; left: 0.5rem; top: -4rem; z-index: 10; background: #fff; color: var(--fv-primary, #1d5c63); padding: 0.6rem 1rem; border: 2px solid var(--fv-primary, #1d5c63); border-radius: 0.4rem; }
@@ -45,6 +56,8 @@ export class FvLayout extends LitElement {
     dialog.drawer::backdrop { background: rgb(0 0 0 / 0.4); }
     .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background: var(--fv-primary-dark, #154449); color: #fff; padding: 0.4rem 0.5rem 0.4rem 1rem; font-weight: 700; }
     .drawer-head button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 0.7); }
+    .search-row { background: var(--fv-primary, #1d5c63); padding: 0 1rem 0.6rem; }
+    .search-row[hidden] { display: none; }
     @media print { header, footer, aside, .skip { display: none; } .frame { display: block; } main { max-width: none; padding: 0; } }
   `
   constructor() {
@@ -52,14 +65,23 @@ export class FvLayout extends LitElement {
     this.service = 'Förderverein'
     this.variant = 'public'
     this.wide = this.media.matches
+    this.searchOpen = false
   }
   connectedCallback() {
     super.connectedCallback()
     this.media.addEventListener('change', this.onMedia)
+    document.addEventListener('keydown', this.onKey)
   }
   disconnectedCallback() {
     super.disconnectedCallback()
     this.media.removeEventListener('change', this.onMedia)
+    document.removeEventListener('keydown', this.onKey)
+  }
+  /** focusSearch opens the search row on small screens and focuses its input. */
+  async focusSearch() {
+    this.searchOpen = true
+    await this.updateComplete
+    this.querySelector<HTMLElement>('[slot="search"] input')?.focus()
   }
   /** skip moves the focus to the page heading. Fragments do not reach into the shadow DOM. */
   private skip(e: Event) {
@@ -86,10 +108,14 @@ export class FvLayout extends LitElement {
           <aside><div class="brand">${this.service}</div><slot name="nav"></slot></aside>
           <div class="column"><header><slot name="search"></slot><span class="spacer"></span><slot name="account"></slot></header>${main}</div>
         </div>`
+    const hasSearch = !!this.querySelector('[slot="search"]')
     return html`${skip}<header>
         <button type="button" class="menu" aria-haspopup="dialog" @click=${() => this.drawer()?.showModal()}>Menü</button>
-        <span class="service">${this.service}</span><span class="spacer"></span><slot name="account"></slot>
+        <span class="service">${this.service}</span><span class="spacer"></span>
+        ${hasSearch ? html`<button type="button" aria-expanded=${this.searchOpen ? 'true' : 'false'} @click=${() => (this.searchOpen ? (this.searchOpen = false) : void this.focusSearch())}>Suche</button>` : nothing}
+        <slot name="account"></slot>
       </header>
+      <div class="search-row" ?hidden=${!this.searchOpen}><slot name="search"></slot></div>
       <dialog class="drawer" aria-label="Menü" @click=${this.navClick}>
         <div class="drawer-head"><span>${this.service}</span><button type="button" @click=${() => this.drawer()?.close()}>Schließen</button></div>
         <slot name="nav"></slot>
@@ -214,17 +240,37 @@ export interface Column<T> {
   sortValue?: (row: T) => string | number
   render?: (row: T) => TemplateResult | string
   sort?: boolean
+  /** priority 3 is left out on small screens (cards below 640px, narrow tables below 900px). */
+  priority?: 1 | 2 | 3
+  /** numeric aligns numbers and dates to the right. */
+  numeric?: boolean
 }
 
-/** fv-tabelle: table with click-to-sort headers and an optional text filter. */
+/** fv-tabelle: table with click-to-sort headers, an optional text filter, row links and row selection.
+ * rowKey keys the rows, so content that belongs to a row (an error box) moves with it when sorting.
+ * rowHref makes the whole row a link: the first cell holds a real link that CSS stretches over the row.
+ * selectable adds a first column with check boxes; the table changes "selected" in place and fires "selection". */
 export class FvTable<T extends object = Record<string, unknown>> extends LightElement {
-  static properties = { columns: { attribute: false }, rows: { attribute: false }, filter: { type: Boolean }, empty: {}, sortKey: { state: true }, desc: { state: true }, text: { state: true } }
+  static properties = {
+    columns: { attribute: false }, rows: { attribute: false }, filter: { type: Boolean }, empty: {}, label: {}, query: {}, sort: {},
+    rowKey: { attribute: false }, rowHref: { attribute: false }, selectable: { type: Boolean }, selected: { attribute: false },
+    canSelect: { attribute: false }, rowLabel: { attribute: false }, text: { state: true },
+  }
   declare columns: Column<T>[]
   declare rows: T[]
   declare filter: boolean
-  declare empty: string
-  declare sortKey: string
-  declare desc: boolean
+  declare empty: string | TemplateResult
+  declare label: string
+  /** query filters the rows like the built-in filter, but comes from a search field of the page. */
+  declare query: string
+  /** sort is the column key, "-key" for descending. */
+  declare sort: string
+  declare rowKey: ((row: T) => string) | undefined
+  declare rowHref: ((row: T) => string) | undefined
+  declare selectable: boolean
+  declare selected: Set<string>
+  declare canSelect: (row: T) => boolean
+  declare rowLabel: (row: T) => string
   declare text: string
   constructor() {
     super()
@@ -232,8 +278,13 @@ export class FvTable<T extends object = Record<string, unknown>> extends LightEl
     this.rows = []
     this.filter = false
     this.empty = 'Keine Einträge.'
-    this.sortKey = ''
-    this.desc = false
+    this.label = ''
+    this.query = ''
+    this.sort = ''
+    this.selectable = false
+    this.selected = new Set()
+    this.canSelect = () => true
+    this.rowLabel = () => 'Zeile auswählen'
     this.text = ''
   }
   private val(row: T, c: Column<T>): string | number {
@@ -241,51 +292,88 @@ export class FvTable<T extends object = Record<string, unknown>> extends LightEl
     const v = (row as Record<string, unknown>)[c.key]
     return typeof v === 'number' ? v : String(v ?? '')
   }
-  render() {
+  private key(row: T): string {
+    return this.rowKey ? this.rowKey(row) : String((row as Record<string, unknown>)['id'] ?? '')
+  }
+  /** shown are the rows after filter and sort, as on the screen. */
+  shown(): T[] {
     let rows = this.rows
-    const q = this.text.trim().toLowerCase()
-    if (q) rows = rows.filter((r) => this.columns.some((c) => String(this.val(r, c)).toLowerCase().includes(q)))
-    const col = this.columns.find((c) => c.key === this.sortKey)
+    for (const q of [this.text, this.query].map((x) => (x ?? '').trim().toLowerCase()).filter(Boolean))
+      rows = rows.filter((r) => this.columns.some((c) => String(this.val(r, c)).toLowerCase().includes(q)))
+    const desc = this.sort.startsWith('-')
+    const col = this.columns.find((c) => c.key === this.sort.replace(/^-/, ''))
     if (col) {
       rows = [...rows].sort((a, b) => {
         const x = col.sortValue ? col.sortValue(a) : this.val(a, col)
         const y = col.sortValue ? col.sortValue(b) : this.val(b, col)
         const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'de')
-        return this.desc ? -r : r
+        return desc ? -r : r
       })
     }
+    return rows
+  }
+  private toggle(keys: string[], on: boolean) {
+    for (const k of keys) on ? this.selected.add(k) : this.selected.delete(k)
+    this.requestUpdate()
+    this.dispatchEvent(new CustomEvent('selection', { detail: this.selected }))
+  }
+  render() {
+    const rows = this.shown()
+    const desc = this.sort.startsWith('-')
+    const sortKey = this.sort.replace(/^-/, '')
+    const sel = this.selectable
+    const pickable = sel ? rows.filter((r) => this.canSelect(r)).map((r) => this.key(r)) : []
+    const picked = pickable.filter((k) => this.selected.has(k)).length
+    const cls = (c: Column<T>) => [c.priority === 3 ? 'prio-3' : '', c.numeric ? 'num' : ''].join(' ').trim() || nothing
+    const width = this.columns.length + (sel ? 1 : 0)
     return html`${this.filter
         ? html`<div class="field table-filter no-print"><label>Filter <input type="search" .value=${this.text} @input=${(e: Event) => (this.text = (e.target as HTMLInputElement).value)} /></label></div>`
         : nothing}
-      <div class="table-frame">
-        <table>
+      <div class="table-frame list-frame">
+        <table class="list">
+          ${this.label ? html`<caption class="visually-hidden">${this.label}</caption>` : nothing}
           <thead>
             <tr>
+              ${sel
+                ? html`<th scope="col" class="select no-print"><label class="select-all"><input type="checkbox" .checked=${pickable.length > 0 && picked === pickable.length}
+                    .indeterminate=${picked > 0 && picked < pickable.length} ?disabled=${pickable.length === 0}
+                    @change=${(e: Event) => this.toggle(pickable, (e.target as HTMLInputElement).checked)} /><span class="select-all-text">Alle auswählen</span></label></th>`
+                : nothing}
               ${this.columns.map((c) =>
                 c.sort === false
-                  ? html`<th scope="col">${c.label}</th>`
-                  : html`<th scope="col" aria-sort=${this.sortKey === c.key ? (this.desc ? 'descending' : 'ascending') : 'none'}>
-                      <button type="button" class="sort" @click=${() => this.sortBy(c.key)}>${c.label}${this.sortKey === c.key ? (this.desc ? ' ▼' : ' ▲') : ''}</button>
+                  ? html`<th scope="col" class=${cls(c)}>${c.label}</th>`
+                  : html`<th scope="col" class=${cls(c)} aria-sort=${sortKey === c.key ? (desc ? 'descending' : 'ascending') : 'none'}>
+                      <button type="button" class="sort" @click=${() => this.sortBy(c.key)}>${c.label}${sortKey === c.key ? (desc ? ' ▼' : ' ▲') : ''}</button>
                     </th>`,
               )}
             </tr>
           </thead>
           <tbody>
             ${rows.length === 0
-              ? html`<tr><td colspan=${this.columns.length}>${this.empty}</td></tr>`
-              : rows.map((r) => html`<tr>${this.columns.map((c) => html`<td>${c.render ? c.render(r) : this.val(r, c)}</td>`)}</tr>`)}
+              ? html`<tr class="empty"><td colspan=${width}>${this.empty}</td></tr>`
+              : repeat(rows, (r, i) => this.key(r) || i, (r) => {
+                  const href = this.rowHref?.(r)
+                  const k = this.key(r)
+                  return html`<tr class=${href ? 'linked' : nothing} aria-selected=${sel ? (this.selected.has(k) ? 'true' : 'false') : nothing}>
+                    ${sel
+                      ? html`<td class="select no-print">${this.canSelect(r)
+                          ? html`<input type="checkbox" aria-label=${this.rowLabel(r)} .checked=${this.selected.has(k)} @change=${(e: Event) => this.toggle([k], (e.target as HTMLInputElement).checked)} />`
+                          : nothing}</td>`
+                      : nothing}
+                    ${this.columns.map((c, i) => {
+                      const content = c.render ? c.render(r) : this.val(r, c)
+                      return html`<td class=${cls(c)} data-label=${c.label || nothing}>${i === 0 && href ? html`<a class="row-link" href=${href}>${content}</a>` : content}</td>`
+                    })}
+                  </tr>`
+                })}
           </tbody>
         </table>
       </div>`
   }
   private sortBy(key: string) {
-    if (this.sortKey === key) this.desc = !this.desc
-    else {
-      this.sortKey = key
-      this.desc = false
-    }
-    // Pages with an export pass the order on, so the file matches the screen.
-    this.dispatchEvent(new CustomEvent('sort', { detail: (this.desc ? '-' : '') + key }))
+    this.sort = this.sort === key ? '-' + key : key
+    // Pages with an export or an address pass the order on, so the file matches the screen.
+    this.dispatchEvent(new CustomEvent('sort', { detail: this.sort }))
   }
 }
 

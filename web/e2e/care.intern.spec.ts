@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, me, loadErrorRetry } from './mock'
+import { mockApi, me, loadErrorRetry, noSideScroll, dialog } from './mock'
 
 const lead = { sub: 'l1', name: 'Lea', email: 'lea@example.org', rollen: ['betreuung-leitung'], csrf: 'tok' }
 const holiday = {
@@ -67,4 +67,115 @@ for (const [who, rollen, seen, hidden] of [
 
 test('a load error can be retried with one click', async ({ page }) => {
   await loadErrorRetry(page, { 'GET /internal/me': lead, 'GET /internal/today': today }, 'GET /internal/today', '/internal/', 'Heute')
+})
+
+const year = {
+  id: 'y1', kennung: '2027-28', bezeichnung: 'Schuljahr 2027/28', status: 'offen', hinweis: '', beginn: '2027-09-14', ende: '2028-07-30',
+  zeiten_je_tag: { mo: ['13:00', '14:00'], tu: ['14:00'] }, essenstage: ['mo', 'tu'], schliesstage: [], erinnerung: { zielgruppe: '', tage_vorher: 0 },
+}
+const reg = (id: string, vorname: string, nachname: string, status: string) => ({
+  id, vorname, nachname, klasse: '2b', kontakt: 'Eltern', email: 'e@example.org', telefon: '0931 1', status, beginn: '2027-09-14', eingang: '2027-06-01T08:00:00Z',
+  aktueller_plan: { gueltig_ab: '2027-09-14', wochenplan: { mo: { ende: '14:00', essen: 'vegetarisch' } } },
+})
+const regs = [reg('r1', 'Mia', 'Muster', 'eingegangen'), reg('r2', 'Ben', 'Klein', 'eingegangen'), reg('r3', 'Eva', 'Alt', 'uebernommen')]
+const regDetail = {
+  id: 'r1', status: 'eingegangen', beginn: '2027-09-14', beendet_zum: '', quelle: 'formular', eingang: '2027-06-01T08:00:00Z', schuljahr: year,
+  kind: { vorname: 'Mia', nachname: 'Muster', klasse: '2b' }, kontakte: [{ name: 'Eltern', telefon: '0931 1', email: 'e@example.org' }], bemerkung: '', plaene: [],
+}
+
+test('registrations: search filters while typing, filters stay in the address and survive the way back', async ({ page }) => {
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2027-28': year,
+    'GET /internal/lunch/school-years/2027-28/registrations': regs,
+    'GET /internal/lunch/registrations/r1': regDetail,
+  })
+  await page.goto('/internal/lunch/2027-28/registrations')
+  // "Eingegangen" is preset because there are new ones.
+  await expect(page.getByRole('radio', { name: /Eingegangen/ })).toBeChecked()
+  await expect(page.getByRole('link', { name: 'Muster, Mia' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Alt, Eva' })).toHaveCount(0)
+  await page.getByRole('radio', { name: /Alle/ }).check()
+  await expect(page.getByRole('link', { name: 'Alt, Eva' })).toBeVisible()
+  await page.getByLabel('Kind suchen').fill('mu')
+  await expect(page.getByRole('link', { name: 'Klein, Ben' })).toHaveCount(0)
+  await expect(page).toHaveURL(/status=alle/)
+  await expect(page).toHaveURL(/suche=mu/)
+  await page.getByRole('button', { name: /Eingang/ }).click()
+  await expect(page).toHaveURL(/sortierung=eingang/)
+  await expect(page.getByRole('link', { name: 'Export (.xlsx)' })).toHaveAttribute('href', /kind=mu/)
+  // The whole row is a link.
+  await page.getByRole('row').filter({ hasText: 'Muster, Mia' }).getByRole('cell', { name: '2b' }).click({ force: true })
+  await expect(page).toHaveURL(/\/registrations\/r1$/)
+  await page.goBack()
+  await expect(page.getByLabel('Kind suchen')).toHaveValue('mu')
+  await expect(page.getByRole('radio', { name: /Alle/ })).toBeChecked()
+  await expect(page.getByRole('link', { name: 'Muster, Mia' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Klein, Ben' })).toHaveCount(0)
+})
+
+test('registrations on a phone: rows are cards without side scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2027-28': year,
+    'GET /internal/lunch/school-years/2027-28/registrations': regs,
+  })
+  await page.goto('/internal/lunch/2027-28/registrations')
+  await expect(page.getByRole('link', { name: 'Muster, Mia' })).toBeVisible()
+  await expect(page.locator('table.list tbody tr').first()).toHaveCSS('display', 'block')
+  await noSideScroll(page)
+})
+
+const booking = (id: string, nachname: string, extra: Record<string, unknown> = {}) => ({
+  id, buchungsnummer: `B-${id}`, vorname: 'Ben', nachname, klasse: '2a', kontakt: 'Eltern', email: 'e@example.org', telefon: '1', quelle: 'formular',
+  plaetze: [{ id: `p${id}`, tag: 'd1', datum: '2027-08-02', ende: '12:00', status: 'belegt' }], moegliche_doppelbuchung: false, eingang: '2027-06-01T08:00:00Z', ...extra,
+})
+
+test('holiday bookings: chips, search by number, selection bar names how many mails go out', async ({ page }) => {
+  let cancelled: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/holiday/periods/sommer/bookings': [booking('1', 'Alt'), booking('2', 'Doppel', { moegliche_doppelbuchung: true }), booking('3', 'Neu', { unbestaetigt: true })],
+    'POST /internal/holiday/bulk-cancel': (route: Route, body: unknown) => ((cancelled = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/holiday/sommer/bookings')
+  await page.getByRole('radio', { name: /Mögliche Doppelbuchung/ }).check()
+  await expect(page.getByRole('link', { name: 'Doppel, Ben' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Alt, Ben' })).toHaveCount(0)
+  await page.getByRole('radio', { name: /Alle/ }).check()
+  await page.getByLabel('Kind oder Nummer').fill('b-3')
+  await expect(page.getByRole('link', { name: 'Neu, Ben' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Alt, Ben' })).toHaveCount(0)
+  await page.getByLabel('Kind oder Nummer').fill('')
+  await page.getByLabel('Alt, Ben auswählen').check()
+  await page.getByLabel('Doppel, Ben auswählen').check()
+  const bar = page.getByRole('region', { name: 'Auswahl' })
+  await expect(bar).toContainText('2 ausgewählt')
+  await bar.getByRole('button', { name: /Stornieren/ }).click()
+  const ask = dialog(page, 'Buchungen stornieren?')
+  await expect(ask).toContainText('2 Buchungen vollständig stornieren? Alle Tage werden frei, jede Familie erhält eine Mail.')
+  await ask.getByRole('button', { name: 'Buchungen stornieren' }).click()
+  await expect.poll(() => cancelled).toEqual({ buchungen: ['1', '2'] })
+  await expect(bar).toHaveCount(0)
+})
+
+test('a new holiday period is created in a dialog and opens its page', async ({ page }) => {
+  let created: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods': [holiday],
+    'GET /internal/holiday/periods/ostern-2028': { ...holiday, id: 'p2', kennung: 'ostern-2028', bezeichnung: 'Osterferien 2028', status: 'entwurf', tage: [] },
+    'GET /internal/mailings/audiences': [],
+    'POST /internal/holiday/periods': (route: Route, body: unknown) => ((created = body), route.fulfill({ status: 201, json: { ...holiday, kennung: 'ostern-2028' } })),
+  })
+  await page.goto('/internal/holiday')
+  await page.getByRole('button', { name: 'Neuer Zeitraum' }).click()
+  const d = dialog(page, 'Neuer Zeitraum')
+  await d.getByLabel('Kennung').fill('ostern-2028')
+  await d.getByLabel('Bezeichnung').fill('Osterferien 2028')
+  await d.getByRole('button', { name: 'Zeitraum anlegen' }).click()
+  await expect(page).toHaveURL(/\/internal\/holiday\/ostern-2028$/)
+  expect(created).toEqual({ kennung: 'ostern-2028', bezeichnung: 'Osterferien 2028' })
 })
