@@ -1,12 +1,15 @@
 import '../../ui/src/styles.css'
 import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
+import { styleMap } from 'lit/directives/style-map.js'
 import { api, hasRole } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { navigate } from '../../ui/src/router'
 import { instant, localInput, fromLocalInput } from '../../ui/src/format'
 import { defineOps, opsRoutes, opsNav, failedMails } from '../../ui/src/ops'
-import { confirmDialog } from '../../ui/src/feedback'
+import { confirmDialog, toast } from '../../ui/src/feedback'
+import type { Column } from '../../ui/src/elements'
+import { badge, crumbs, tabs, toolbar, searchField, filterChips, queryState, writeQuery, debounce } from '../../ui/src/list'
 import type { Field } from './public'
 
 const EDITOR = 'abfragen-pflege'
@@ -32,23 +35,66 @@ const kindLabel: Record<Field['art'], string> = {
 }
 const val = (e: Event) => (e.target as HTMLInputElement).value
 
+const surveyBadge = (status: string) => badge(status, statusLabel[status] ?? status)
+/** The list has no link field; it is the same address the detail page shows. */
+const surveyLink = (s: Survey) => s.link ?? `${location.origin}/umfrage/${s.kennung}`
+
+async function copyLink(s: Survey) {
+  try {
+    await navigator.clipboard.writeText(surveyLink(s))
+    toast('Link kopiert.')
+  } catch {
+    toast(`Kopieren ging nicht. Link: ${surveyLink(s)}`)
+  }
+}
+
+const surveyTabs = (id: string) =>
+  tabs('Umfrage', [
+    { href: `/internal/surveys/${id}`, label: 'Fragen' },
+    { href: `/internal/surveys/${id}/evaluation`, label: 'Auswertung' },
+  ])
+
 class AbList extends Page {
   list: Survey[] = []
+  defaults = { status: 'alle', suche: '', sortierung: '' }
+  q = queryState(this.defaults)
+  private typed = debounce((v: string) => this.set({ suche: v }))
   async load() {
     this.list = await api.get<Survey[]>('/internal/surveys')
   }
   hasData() {
     return this.list.length > 0
   }
+  private set(change: Partial<typeof this.q>) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    this.requestUpdate()
+  }
   view() {
-    return html`<h1>Umfragen</h1>
-      <p class="buttons"><a class="button primary" href="/internal/new">Neue Umfrage</a></p>
-      <div class="table-frame"><table><thead><tr><th>Titel</th><th>Status</th><th>Frist</th><th>Antworten</th></tr></thead><tbody>
-        ${this.list.length === 0
-          ? html`<tr><td colspan="4">Noch keine Umfrage.</td></tr>`
-          : this.list.map((s) => html`<tr><td><a href=${`/internal/surveys/${s.id}`}>${s.titel}</a></td><td>${statusLabel[s.status]}</td>
-              <td>${s.frist ? instant(s.frist) : ''}</td><td>${s.antworten}</td></tr>`)}
-      </tbody></table></div>
+    const count = (st: string) => this.list.filter((x) => x.status === st).length
+    const needle = this.q.suche.trim().toLowerCase()
+    const rows = this.list.filter((x) => (this.q.status === 'alle' || x.status === this.q.status) && x.titel.toLowerCase().includes(needle))
+    return html`<div class="page-head"><h1>Umfragen</h1><p class="buttons"><a class="button primary" href="/internal/new">Neue Umfrage</a></p></div>
+      ${toolbar(
+        html`${searchField('Titel suchen', this.q.suche, (v) => this.typed(v))}
+          ${filterChips('Status', 'status', [
+            { value: 'alle', label: 'Alle', count: this.list.length },
+            ...['entwurf', 'offen', 'geschlossen'].map((st) => ({ value: st, label: statusLabel[st], count: count(st) })),
+          ], this.q.status, (v) => this.set({ status: v }))}`,
+        `${rows.length} ${rows.length === 1 ? 'Umfrage' : 'Umfragen'}`,
+      )}
+      <fv-tabelle label="Umfragen" .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(x: Survey) => x.id} .rowHref=${(x: Survey) => `/internal/surveys/${x.id}`}
+        .empty=${this.list.length === 0 ? 'Noch keine Umfrage.' : html`Kein Treffer. <button type="button" class="link" @click=${() => this.set({ ...this.defaults })}>Alle zeigen</button>`}
+        .columns=${[
+          { key: 'titel', label: 'Titel' },
+          { key: 'status', label: 'Status', render: (x: Survey) => surveyBadge(x.status), value: (x: Survey) => statusLabel[x.status] ?? x.status },
+          { key: 'frist', label: 'Frist', value: (x: Survey) => (x.frist ? instant(x.frist) : ''), sortValue: (x: Survey) => x.frist ?? '', numeric: true },
+          { key: 'antworten', label: 'Antworten', numeric: true, sortValue: (x: Survey) => x.antworten },
+          { key: 'aktion', label: 'Aktionen', sort: false, render: (x: Survey) => html`<span class="row-actions no-print">
+            <a class="button" href=${`/internal/surveys/${x.id}/evaluation`} aria-label=${`Auswertung ${x.titel}`}>Auswertung</a>
+            ${x.status !== 'entwurf' ? html`<button type="button" aria-label=${`Link kopieren ${x.titel}`} @click=${() => copyLink(x)}>Link kopieren</button>` : nothing}</span>` },
+        ] as Column<Survey>[]} .rows=${rows}></fv-tabelle>
       <p class="hint">Den Link einer offenen Umfrage verschicken Mitgliederverwaltung oder Betreuung als Rundmail an ihre eigene Gruppe. Dieser Dienst kennt keine Empfänger.</p>`
   }
 }
@@ -95,17 +141,18 @@ class AbEditor extends Page {
     const s = this.s
     const closed = s?.status === 'geschlossen'
     const set = (k: keyof typeof this.f) => (e: Event) => (this.f[k] = val(e))
-    return html`<h1>${s ? s.titel : 'Neue Umfrage'}</h1>
+    return html`${crumbs([{ label: 'Umfragen', href: '/internal/' }, { label: s ? s.titel : 'Neue Umfrage' }])}
       ${s
-        ? html`<p>Status: <strong>${statusLabel[s.status]}</strong> · Fassung ${s.fassung} · ${s.antworten} Antworten
-            · <a href=${`/internal/surveys/${s.id}/evaluation`}>Auswertung</a></p>
-          ${s.status !== 'entwurf' ? html`<p>Link zum Verschicken: <code>${s.link}</code></p>` : nothing}
-          <p class="buttons">
-            ${s.status !== 'offen' ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'offen' }), 'Geöffnet.')}>Öffnen</button>` : nothing}
-            ${s.status === 'offen' ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Umfrage beenden?', text: 'Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.', confirm: 'Umfrage beenden', danger: true })) && this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
-            ${s.status !== 'offen' ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Umfrage löschen?', text: 'Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.', confirm: 'Umfrage löschen', danger: true })) && this.act(async () => { await api.del(`/internal/surveys/${s.id}`); navigate('/internal/') }, '', false)}>Löschen</button>` : nothing}
-          </p>`
-        : nothing}
+        ? html`<div class="detail-head"><h1>${s.titel}</h1>${surveyBadge(s.status)}
+            <p class="buttons no-print">
+              ${s.status !== 'offen' ? html`<button type="button" class="primary" @click=${() => this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'offen' }), 'Geöffnet.')}>Öffnen</button>` : nothing}
+              ${s.status === 'offen' ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Umfrage beenden?', text: 'Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.', confirm: 'Umfrage beenden', danger: true })) && this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
+              ${s.status !== 'entwurf' ? html`<button type="button" @click=${() => copyLink(s)}>Link kopieren</button>` : nothing}
+              ${s.status !== 'offen' ? html`<button type="button" class="link" @click=${async () => (await confirmDialog({ title: 'Umfrage löschen?', text: 'Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.', confirm: 'Umfrage löschen', danger: true })) && this.act(async () => { await api.del(`/internal/surveys/${s.id}`); navigate('/internal/') }, '', false)}>Löschen …</button>` : nothing}
+            </p></div>
+          <p class="subtitle">Fassung ${s.fassung} · ${s.antworten} Antworten${s.status !== 'entwurf' ? html` · Link: <code>${s.link}</code>` : nothing}</p>
+          ${surveyTabs(s.id)}`
+        : html`<h1>Neue Umfrage</h1>`}
       ${closed
         ? html`<p>Beendete Umfragen werden nach der Löschfrist mit allen Antworten gelöscht. Zum erneuten Öffnen zuerst eine neue Frist setzen.</p>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/surveys/${s!.id}`, { frist: fromLocalInput(this.f.frist) ?? '' }), 'Frist gespeichert.') }}>
@@ -161,17 +208,24 @@ class AbResults extends Page {
   }
   view() {
     const d = this.d!
-    return html`<h1>Auswertung: ${d.titel}</h1>${stamp(d.erstellt)}
+    const share = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
+    return html`${crumbs([{ label: 'Umfragen', href: '/internal/' }, { label: d.titel, href: `/internal/surveys/${this.sid}` }, { label: 'Auswertung' }])}
+      <h1>${d.titel}</h1>
+      ${surveyTabs(this.sid)}
+      ${stamp(d.erstellt)}
       ${d.fassungen.map((v) => html`<h2>Fassung ${v.fassung}: ${v.antworten} Antworten</h2>
         ${v.ergebnisse.map((r) => html`<h3>${r.beschriftung}</h3>
-          <p class="hint">${r.beantwortet} beantwortet</p>
-          ${r.zaehlung ? html`<ul>${Object.entries(r.zaehlung).map(([k, n]) => html`<li>${k}: ${n}</li>`)}</ul>` : nothing}
+          <p class="hint">${r.beantwortet} beantwortet${r.art === 'mehrfach' ? ', mehrere Antworten möglich' : ''}</p>
+          ${r.zaehlung
+            ? html`<dl class="bars">${Object.entries(r.zaehlung).map(([k, n]) => html`<div class="bar-row"><dt>${k}</dt>
+                <dd><span class="bar" aria-hidden="true"><span style=${styleMap({ width: `${share(n, r.beantwortet)}%` })}></span></span>
+                  <span class="bar-value">${n} (${share(n, r.beantwortet)} %)</span></dd></div>`)}</dl>`
+            : nothing}
           ${r.durchschnitt != null ? html`<p>Durchschnitt: ${r.durchschnitt.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</p>` : nothing}
           ${r.texte?.length ? html`<ul>${r.texte.map((t) => html`<li>${t}</li>`)}</ul>` : nothing}`)}`)}
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
         <a class="button" download href=${`/api/v1/internal/surveys/${this.sid}/export.xlsx`}>Export (.xlsx)</a>
-        <a href=${`/internal/surveys/${this.sid}`}>Zurück zur Umfrage</a>
       </p>`
   }
 }
