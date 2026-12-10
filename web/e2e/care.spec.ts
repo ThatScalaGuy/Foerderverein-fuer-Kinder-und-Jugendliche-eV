@@ -350,6 +350,26 @@ test('lunch: a time Friday does not offer asks for a choice for Friday; Friday s
   expect(sent[0].wochenplan).toEqual({ mo: nv, tu: nv, we: nv, th: nv, fr: { ende: '13:00', essen: 'kein' } })
 })
 
+test('lunch: picking Friday in the list per day keeps the list open', async ({ page }) => {
+  await lunchMock(page)
+  await page.getByRole('button', { name: 'Alle Tage' }).click()
+  await page.getByRole('radio', { name: '16:00' }).click()
+  const fr = page.getByRole('group', { name: 'Freitag' }).getByRole('radio', { name: '13:00' })
+  await fr.click()
+  await expect(fr).toBeChecked()
+  await expect(fr).toBeFocused()
+})
+
+test('holiday: "Auswahl leeren" clears the grid', async ({ page }) => {
+  await mockApi(page, { 'GET /ferien/sommer': period, 'GET /ferien/sommer/tage': days })
+  await page.goto('/ferien/sommer')
+  await page.getByRole('checkbox', { name: /02\.08\.2027/ }).check()
+  await page.getByRole('button', { name: 'Auswahl leeren' }).click()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(page.getByText('Noch kein Tag gewählt')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /02\.08\.2027/ })).toBeFocused()
+})
+
 test('lunch: "Je Tag anders wählen" sends a meal per day', async ({ page }) => {
   const sent = await lunchMock(page)
   await page.getByRole('button', { name: 'Mo bis Do' }).click()

@@ -258,12 +258,23 @@ class BtHolidayForm extends SectionForm {
     this.days = days
     const dropped = this.onWaitlist ? [] : days.filter((d) => d.frei <= 0 && this.choice.has(d.id))
     for (const d of dropped) this.choice.delete(d.id)
+    // A day the staff removed cannot be booked.
+    for (const id of [...this.choice.keys()]) if (!days.some((d) => d.id === id)) this.choice.delete(id)
+    this.choice = new Map(this.choice)
     if (dropped.length) {
       const names = dropped.map((d) => shortDay(d.datum)).join(', ')
       this.notice = `${names} ${dropped.length === 1 ? 'ist' : 'sind'} inzwischen voll und wurde${dropped.length === 1 ? '' : 'n'} aus Ihrer Auswahl genommen.`
       if (this.states['tage'] === 'fertig') this.mark('tage', this.notice)
     }
     this.requestUpdate()
+  }
+  /** clearChoice uses a new Map so the grid sees the change, and moves the focus to the grid, because the button goes away. */
+  private async clearChoice() {
+    this.choice = new Map()
+    this.requestUpdate()
+    await this.updateComplete
+    await new Promise((r) => requestAnimationFrame(r))
+    this.querySelector<HTMLElement>('bt-tageswahl input:not(:disabled)')?.focus()
   }
   async beforeFinal() {
     await this.refresh()
@@ -287,7 +298,7 @@ class BtHolidayForm extends SectionForm {
         summary: () => `${choiceSummary(this.choice, this.days)}${this.days.some((d) => this.choice.has(d.id) && d.frei <= 0) ? ' (volle Tage auf der Warteliste)' : ''}`,
         status: () => this.status(),
         body: () => html`<p class="as-of-line"><span>Freie Plätze: Stand ${this.asOf} Uhr${this.stale ? ', Aktualisierung nicht möglich' : ' (wird laufend aktualisiert)'}</span>
-            ${this.choice.size ? html`<button type="button" class="link" @click=${() => { this.choice.clear(); this.requestUpdate() }}>Auswahl leeren</button>` : nothing}</p>
+            ${this.choice.size ? html`<button type="button" class="link" @click=${() => this.clearChoice()}>Auswahl leeren</button>` : nothing}</p>
           ${this.notice && this.reasons['tage'] !== this.notice ? html`<fv-meldung>${this.notice}</fv-meldung>` : nothing}
           <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${this.onWaitlist} .errors=${this.errors} .changed=${this.changed}
             @choice-change=${() => { this.notice = ''; this.requestUpdate() }}></bt-tageswahl>

@@ -191,6 +191,7 @@ export abstract class SectionForm extends Page {
   applyServerError(err: ApiError) {
     this.actionError = err
     if (!onlyFieldErrors(err) && !Object.entries(err.fields).some(([k, v]) => !isTechnical(k, v))) {
+      this.requestUpdate()
       void this.updateComplete.then(() => this.querySelector<HTMLElement>('.section[data-open] .send-error')?.focus())
       return
     }

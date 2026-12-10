@@ -167,7 +167,7 @@ export class BtWeekPlan extends LightElement {
     const union = [...new Set(days.flatMap((wd) => o.times[wd] ?? []))].sort()
     const common = commonEnd(this.plan)
     const missing = days.filter((wd) => !this.plan[wd].ende)
-    // A day without the chosen time opens the list per day by itself.
+    // A day without the chosen time opens the list per day by itself. A pick in the list keeps it open.
     const openPerDay =
       this.perDayEnd || (missing.length > 0 && missing.length < days.length) || days.some((wd) => this.plan[wd].ende && this.errors[`wochenplan.${wd}.ende`])
     const lastPick = days.map((wd) => this.plan[wd].ende).find(Boolean) ?? ''
@@ -191,7 +191,7 @@ export class BtWeekPlan extends LightElement {
                 return html`${gone ? html`<p class="day-missing">Am ${long(wd)} gibt es ${lastPick} nicht. Bitte wählen:</p>` : nothing}
                   <fv-chips label=${long(wd)} required .value=${live(d.ende)} .options=${(o.times[wd] ?? []).map((t) => ({ value: t, label: t }))}
                     .error=${this.err(`wochenplan.${wd}.ende`)}
-                    @change=${(e: Event) => { d.ende = (e.currentTarget as HTMLElement & { value: string }).value; this.changed() }}></fv-chips>`
+                    @change=${(e: Event) => { d.ende = (e.currentTarget as HTMLElement & { value: string }).value; this.perDayEnd = true; this.changed() }}></fv-chips>`
               })}</div>`
             : nothing}`
         : nothing}`
@@ -218,7 +218,7 @@ export class BtWeekPlan extends LightElement {
               ${openPerDay
                 ? html`<div class="per-day">${mealDays.map((wd) => html`<fv-chips label=${`Essen am ${long(wd)}`} required .value=${live(this.plan[wd].essen)} .options=${opts}
                     .error=${this.err(`wochenplan.${wd}.essen`)}
-                    @change=${(e: Event) => { this.plan[wd].essen = (e.currentTarget as HTMLElement & { value: string }).value; this.changed() }}></fv-chips>`)}</div>`
+                    @change=${(e: Event) => { this.plan[wd].essen = (e.currentTarget as HTMLElement & { value: string }).value; this.perDayMeal = true; this.changed() }}></fv-chips>`)}</div>`
                 : nothing}`
           : nothing}`
   }
@@ -393,7 +393,7 @@ export class BtDayChoice extends LightElement {
             return html`${!t && last && !d.zeiten.includes(last) ? html`<p class="day-missing">Am ${weekdayDay(d.datum)} gibt es ${last} nicht. Bitte wählen:</p>` : nothing}
               <fv-chips label=${weekdayDay(d.datum)} required .value=${live(t)} .options=${d.zeiten.map((x) => ({ value: x, label: x }))}
               .error=${!t && err ? 'Bitte eine Abholzeit wählen.' : ''}
-              @change=${(e: Event) => { this.choice.set(d.id, (e.currentTarget as HTMLElement & { value: string }).value); this.emit() }}></fv-chips>`
+              @change=${(e: Event) => { this.choice.set(d.id, (e.currentTarget as HTMLElement & { value: string }).value); this.perDay = true; this.emit() }}></fv-chips>`
           })}</div>`
         : nothing}`
   }
