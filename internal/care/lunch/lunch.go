@@ -56,7 +56,7 @@ type Input struct {
 	entry.Details
 	Start  string `json:"beginn"`
 	Plan   Plan   `json:"wochenplan"`
-	Member *bool  `json:"mitglied"` // required when the school year has tariffs
+	Member *bool  `json:"mitglied,omitempty"` // required when the school year has tariffs; omitempty keeps older request hashes
 }
 
 // FindYear accepts slug or id.

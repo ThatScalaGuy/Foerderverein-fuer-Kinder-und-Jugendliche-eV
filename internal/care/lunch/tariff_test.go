@@ -67,4 +67,7 @@ func TestPricingValidate(t *testing.T) {
 	if bad.Validate() == nil {
 		t.Fatal("want errors")
 	}
+	if (Pricing{ShortUntil: "x"}).Validate() == nil {
+		t.Fatal("kurz_bis must be a time even without tariffs")
+	}
 }

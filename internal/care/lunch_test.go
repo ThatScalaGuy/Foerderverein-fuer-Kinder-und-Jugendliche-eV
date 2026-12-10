@@ -241,7 +241,8 @@ func TestLunchOldLinkAfterDeadline(t *testing.T) {
 func TestLunchTariffs(t *testing.T) {
 	f := setupLunch(t)
 	ops := f.env.Login("betrieb", care.RoleOps)
-	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"hausaufgaben_tage": []string{"mo"}}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"hausaufgaben_tage": []string{"o "}}, &f.lead).Expect(t, 422)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"hausaufgaben_tage": []string{"mo", "mo"}}, &f.lead).Expect(t, 200)
 	pricing := map[string]any{"kurz_bis": "14:00", "aufpreis_nichtmitglied_cent": 200, "essen_je_tag_cent": 2500,
 		"tarife": []map[string]any{{"name": "Mini", "tage": 3, "lange_tage": 0, "preis_cent": 5000}, {"name": "Flex", "tage": 2, "lange_tage": 2, "preis_cent": 8000}}}
 	// Only the operations group sets prices.

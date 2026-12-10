@@ -58,9 +58,8 @@ func HomeworkDays(y *core.Record) []string {
 func (p Pricing) Validate() error {
 	f := web.Fields{}
 	f.If(len(p.Tariffs) > 20, "tarife", "zu_viele")
-	if len(p.Tariffs) > 0 {
-		f.If(!clock.TimeOfDay(p.ShortUntil), "kurz_bis", "ungueltig")
-	}
+	// kurz_bis also limits homework care, so it is checked even without tariffs.
+	f.If((len(p.Tariffs) > 0 || p.ShortUntil != "") && !clock.TimeOfDay(p.ShortUntil), "kurz_bis", "ungueltig")
 	f.If(p.NonMemberCents < 0 || p.NonMemberCents > 100000, "aufpreis_nichtmitglied_cent", "ungueltig")
 	f.If(p.MealCents < 0 || p.MealCents > 100000, "essen_je_tag_cent", "ungueltig")
 	names := map[string]bool{}
@@ -119,7 +118,7 @@ func (p Pricing) Quote(plan Plan, member bool) (q Quote, ok bool) {
 	return q, true
 }
 
-// homeworkFits tells if homework care fits a day ending at end: it needs a long day. Without tariffs every day fits.
+// homeworkFits tells if homework care fits a day ending at end: it needs a long day. Without kurz_bis every day fits.
 func (p Pricing) homeworkFits(end string) bool {
 	return end != "" && (p.ShortUntil == "" || end > p.ShortUntil)
 }

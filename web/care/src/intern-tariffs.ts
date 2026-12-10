@@ -2,13 +2,14 @@
 
 import { html, nothing } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
-import { api } from '../../ui/src/api'
+import { repeat } from 'lit/directives/repeat.js'
+import { api, ApiError } from '../../ui/src/api'
 import { Page } from '../../ui/src/page'
 import { crumbs } from '../../ui/src/list'
 import { val, type Year } from './common'
 import { euro, type Pricing } from './plan'
 
-/** cents reads "95" or "95,50" as cents. NaN for anything else, so the server reports the field. */
+/** cents reads "95" or "95,50" as cents. NaN for anything else; save() reports it before sending. */
 export function cents(s: string): number {
   const m = s.trim().replace(/\s*€$/, '').match(/^(\d{1,6})(?:[,.](\d{1,2}))?$/)
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '0').padEnd(2, '0')) : NaN
@@ -41,6 +42,7 @@ export class BtTariffs extends Page {
   }
   private pick(y: Year) {
     const p = y.preise
+    this.actionError = null
     this.slug = y.kennung
     this.rows = p.tarife.map((t) => ({ name: t.name, tage: String(t.tage), lange_tage: String(t.lange_tage), preis: plain(t.preis_cent) }))
     this.shortUntil = p.kurz_bis || '14:00'
@@ -63,7 +65,14 @@ export class BtTariffs extends Page {
   private async save() {
     const y = this.year!
     const ok = await this.act(async () => {
-      const saved = await api.put<Year>(`/internal/lunch/school-years/${y.id}/pricing`, this.body())
+      // JSON turns NaN into null, which the server would store as 0 €.
+      const body = this.body()
+      const f: Record<string, string> = {}
+      if (Number.isNaN(body.aufpreis_nichtmitglied_cent)) f['aufpreis_nichtmitglied_cent'] = 'ungueltig'
+      if (Number.isNaN(body.essen_je_tag_cent)) f['essen_je_tag_cent'] = 'ungueltig'
+      body.tarife.forEach((t, i) => { if (Number.isNaN(t.preis_cent)) f[`tarife.${i}.preis_cent`] = 'ungueltig' })
+      if (Object.keys(f).length) throw new ApiError(422, 'validierung', '', f)
+      const saved = await api.put<Year>(`/internal/lunch/school-years/${y.id}/pricing`, body)
       this.years = this.years.map((x) => (x.id === saved.id ? saved : x))
     }, 'Tarife gespeichert. Neue Anmeldungen und Planänderungen nutzen sie ab sofort.', false)
     if (ok) this.pick(this.year!)
@@ -103,7 +112,7 @@ export class BtTariffs extends Page {
                   <fv-feld label="Essen je Essenstag (Euro im Monat)" .value=${this.meal} .error=${this.fe('essen_je_tag_cent') ? 'Betrag wie 25,00' : ''}
                     hint="Ein Essenstag in der Woche kostet diesen Betrag im Monat." @input=${(e: Event) => (this.meal = val(e))}></fv-feld>
                 </div>
-                ${this.rows.length === 0 ? html`<p>Keine Tarife. Das Formular zeigt dann keinen Tarif.</p>` : this.rows.map((r, i) => this.row(r, i))}
+                ${this.rows.length === 0 ? html`<p>Keine Tarife. Das Formular zeigt dann keinen Tarif.</p>` : repeat(this.rows, (r) => r, (r, i) => this.row(r, i))}
                 ${this.fe('tarife') ? html`<p class="error-text">Höchstens 20 Tarife.</p>` : nothing}
                 <p class="buttons">
                   <button type="button" @click=${() => { this.rows = [...this.rows, { name: '', tage: '5', lange_tage: '0', preis: '' }]; this.requestUpdate() }}>Tarif hinzufügen</button>

@@ -9,7 +9,7 @@ import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
-import { planSummary, mealLabel, checkPlan, currentPlan, euro, quote, quoteText, type Plan, type Quote } from './plan'
+import { planSummary, mealLabel, checkPlan, currentPlan, dropHomework, euro, quote, quoteText, type Plan, type Quote } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Year } from './common'
 import { keyed } from 'lit/directives/keyed.js'
 import { live } from 'lit/directives/live.js'
@@ -450,7 +450,10 @@ export class BtRegistration extends Page {
   }
   private openPlan() {
     // The change starts from the plan in force today, so changing one day needs no new week (K6).
+    const y = this.r!.schuljahr
     this.plan = structuredClone(currentPlan(this.r!.plaene, today()))
+    // Homework the year no longer offers would be refused by the server and is not shown, so it goes.
+    dropHomework(this.plan, y.hausaufgaben_tage, y.preise)
     this.validFrom = today()
     this.dlg++
     this.openDialog('plan')
