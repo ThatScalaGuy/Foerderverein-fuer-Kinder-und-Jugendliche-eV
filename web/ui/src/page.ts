@@ -72,6 +72,7 @@ export abstract class Page extends LightElement {
     } catch (e) {
       this.actionError = asError(e)
       if (trigger?.isConnected) this.place(trigger)
+      else void this.updateComplete.then(() => this.querySelector<HTMLElement>('.top-error')?.focus())
       return false
     } finally {
       this.busy = false
@@ -79,7 +80,7 @@ export abstract class Page extends LightElement {
     }
   }
 
-  private clearPlaced() {
+  protected clearPlaced() {
     this.placed?.remove()
     this.placed = null
   }
@@ -106,7 +107,7 @@ export abstract class Page extends LightElement {
 
   /** messages shows an action error at the top when no button started the action. */
   messages(): TemplateResult {
-    return html`${this.actionError && !this.placed ? html`<fv-meldung kind="fehler">${errorContent(this.actionError, this.messageContext(), this.fieldOverrides)}</fv-meldung>` : nothing}`
+    return html`${this.actionError && !this.placed ? html`<fv-meldung kind="fehler" class="top-error" tabindex="-1">${errorContent(this.actionError, this.messageContext(), this.fieldOverrides)}</fv-meldung>` : nothing}`
   }
 
   /** loadError replaces the content when loading failed. The frame stays usable. */

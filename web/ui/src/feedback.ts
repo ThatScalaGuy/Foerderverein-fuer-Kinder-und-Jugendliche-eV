@@ -52,24 +52,32 @@ export function confirmDialog(o: ConfirmOptions): Promise<boolean> {
     const host = document.createElement('div')
     document.body.append(host)
     let result = false
+    // Browser back leaves the page; the question no longer applies.
+    const back = () => close(false)
+    window.addEventListener('popstate', back, { once: true })
     const close = (ok: boolean) => {
       result = ok
       host.querySelector<FvDialog>('fv-dialog')?.close()
     }
     render(
       html`<fv-dialog heading=${o.title} @close=${() => {
+        window.removeEventListener('popstate', back)
         host.remove()
         done(result)
       }}>
         <p>${o.text}</p>
         <p class="buttons">
           <button type="button" class=${o.danger ? 'danger' : 'primary'} @click=${() => close(true)}>${o.confirm}</button>
-          <button type="button" @click=${() => close(false)}>${o.cancel ?? 'Abbrechen'}</button>
+          <button type="button" class="cancel" @click=${() => close(false)}>${o.cancel ?? 'Abbrechen'}</button>
         </p>
       </fv-dialog>`,
       host,
     )
     const d = host.querySelector<FvDialog>('fv-dialog')!
-    void d.updateComplete.then(() => d.show())
+    void d.updateComplete.then(() => {
+      d.show()
+      // Enter alone must not start a dangerous action.
+      if (o.danger) host.querySelector<HTMLElement>('.cancel')?.focus()
+    })
   })
 }

@@ -1,10 +1,11 @@
 // Operations pages every service shares: status, outbox, retention, sessions and the change log.
 
 import { html, nothing, type TemplateResult } from 'lit'
+import { keyed } from 'lit/directives/keyed.js'
 import { api } from './api'
 import { Page, stamp, type NavGroup } from './page'
 import { instant } from './format'
-import { confirmDialog } from './feedback'
+import { confirmDialog, toast } from './feedback'
 import type { Column, FvDialog } from './elements'
 
 interface Retention {
@@ -75,7 +76,8 @@ export function backupLevel(d: Ops, now = Date.now()): Level {
 
 export function retentionLevel(d: Ops): Level {
   if (d.fristen.some((r) => r.tage == null)) return 'alarm'
-  if (d.fristen.some((r) => !r.freigegeben && r.faellig > 0)) return 'warn'
+  // 3.8 names yellow for due records; a period that is set but not released is not green either.
+  if (d.fristen.some((r) => !r.freigegeben)) return 'warn'
   return 'ok'
 }
 
@@ -209,9 +211,17 @@ export class FvOpsOutbox extends OpsPage {
       confirm: one ? 'Erneut senden' : `${list.length} Mails erneut senden`,
     })
     if (!ok) return
-    await this.act(async () => {
-      for (const f of list) await api.post(`/internal/outbox/${f.id}/retry`)
+    let done = 0
+    const sent = await this.act(async () => {
+      for (const f of list) {
+        await api.post(`/internal/outbox/${f.id}/retry`)
+        done++
+      }
     }, one ? 'Neuer Versuch geplant.' : `${list.length} neue Versuche geplant.`)
+    if (!sent && done > 0) {
+      toast(`${done} von ${list.length} neuen Versuchen geplant.`)
+      await this.reload()
+    }
   }
   body(d: Ops) {
     return html`<dl class="stats">
@@ -241,11 +251,14 @@ export class FvOpsOutbox extends OpsPage {
 export class FvOpsRetention extends OpsPage {
   edit: Retention | null = null
   form = { tage: '', beschlossen_am: '', beschreibung: '' }
+  fieldOverrides = { 'tage.ungueltig': 'Bitte 0 bis 3650 Tage angeben.' }
   heading() {
     return 'Fristen und Löschläufe'
   }
   private openEdit(r: Retention) {
     this.edit = r
+    this.actionError = null
+    this.clearPlaced()
     this.form = { tage: r.tage == null ? '' : String(r.tage), beschlossen_am: '', beschreibung: r.beschreibung }
     this.requestUpdate()
     void this.updateComplete.then(() => this.querySelector<FvDialog>('#frist')?.show())
@@ -261,7 +274,7 @@ export class FvOpsRetention extends OpsPage {
   private async release(r: Retention) {
     const ok = await confirmDialog({
       title: 'Löschlauf freigeben?',
-      text: `Löschlauf für ‚${r.datenart}‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: ${r.faellig}.`,
+      text: `Löschlauf für ‚${r.beschreibung || r.datenart}‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: ${r.faellig}.`,
       confirm: 'Löschlauf freigeben',
       danger: true,
     })
@@ -282,15 +295,15 @@ export class FvOpsRetention extends OpsPage {
     ]
     return html`<p>Ein Löschlauf läuft erst, wenn der Vorstand die Frist beschlossen und freigegeben hat.</p>
       <fv-tabelle .columns=${cols} .rows=${d.fristen}></fv-tabelle>
-      <fv-dialog id="frist" heading=${`Frist für ${this.edit?.datenart ?? ''}`}>
-        <form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
+      <fv-dialog id="frist" heading=${`Frist für ${this.edit?.beschreibung || this.edit?.datenart || ''}`}>
+        ${keyed(this.edit, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
           <p class="hint">Beschluss des Vorstands nötig.</p>
-          <fv-feld label="Frist in Tagen" type="number" min="0" required .value=${this.form.tage} .error=${this.fe('tage')} @input=${(e: Event) => (this.form.tage = (e.target as HTMLInputElement).value)}></fv-feld>
+          <fv-feld label="Frist in Tagen" type="number" min="0" max="3650" required .value=${this.form.tage} .error=${this.fe('tage')} @input=${(e: Event) => (this.form.tage = (e.target as HTMLInputElement).value)}></fv-feld>
           <fv-feld label="Beschlossen am" type="date" required .value=${this.form.beschlossen_am} .error=${this.fe('beschlossen_am')} @input=${(e: Event) => (this.form.beschlossen_am = (e.target as HTMLInputElement).value)}></fv-feld>
           <fv-feld label="Beschreibung" .value=${this.form.beschreibung} @input=${(e: Event) => (this.form.beschreibung = (e.target as HTMLInputElement).value)}></fv-feld>
           <p class="buttons"><button type="submit" class="primary" ?disabled=${this.busy}>Speichern</button>
             <button type="button" @click=${() => this.querySelector<FvDialog>('#frist')?.close()}>Abbrechen</button></p>
-        </form>
+        </form>`)}
       </fv-dialog>`
   }
 }
@@ -359,9 +372,9 @@ export class FvOpsLog extends OpsPage {
         empty="Keine Einträge."
       ></fv-tabelle>
       <p class="buttons no-print">
-        <button type="button" ?disabled=${this.page === 0 || this.busy} @click=${() => this.go(this.page - 1)}>Neuere</button>
+        <button type="button" ?disabled=${this.page === 0 || this.loading} @click=${() => this.go(this.page - 1)}>Neuere</button>
         <span>Seite ${this.page + 1}</span>
-        <button type="button" ?disabled=${this.log.length < 100 || this.busy} @click=${() => this.go(this.page + 1)}>Ältere</button>
+        <button type="button" ?disabled=${this.log.length < 100 || this.loading} @click=${() => this.go(this.page + 1)}>Ältere</button>
       </p>`
   }
 }

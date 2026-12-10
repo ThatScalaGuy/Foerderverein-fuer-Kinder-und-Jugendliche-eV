@@ -210,7 +210,7 @@ test('ops: every write asks first and sends only after the confirmation', async 
   posts.length = 0
   await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: 'Fristen' }).click()
   await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
-  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Löschlauf für ‚members‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: 4.')
+  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Löschlauf für ‚Ehemalige‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: 4.')
   await dialog(page, 'Löschlauf freigeben?').getByRole('button', { name: 'Abbrechen' }).click()
   expect(posts).toEqual([])
   await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
@@ -220,7 +220,7 @@ test('ops: every write asks first and sends only after the confirmation', async 
 
   posts.length = 0
   await page.getByRole('button', { name: 'Frist ändern' }).click()
-  const frist = dialog(page, 'Frist für members')
+  const frist = dialog(page, 'Frist für Ehemalige')
   await expect(frist).toContainText('Beschluss des Vorstands nötig.')
   await frist.getByLabel('Frist in Tagen').fill('400')
   await frist.getByLabel('Beschlossen am').fill('2027-02-01')
@@ -284,4 +284,57 @@ test('the member record still shows its history to the board without the ops gro
   await expect(page.getByText('member updated (ort), Anna')).toBeVisible()
   expect(asked).toBe('?objekt_art=members&objekt_id=m1')
   await expect(page.getByRole('navigation', { name: 'Hauptmenü' }).getByText('Betrieb')).toHaveCount(0)
+})
+
+test('ops: retention dialog starts clean, partial bulk retry reports and reloads', async ({ page }) => {
+  let loads = 0
+  const fristen = ['members', 'applications'].map((d) => ({ datenart: d, beschreibung: d === 'members' ? 'Ehemalige' : 'Anträge', tage: 365, freigegeben: true, faellig: 0, letzte_anzahl: 0 }))
+  const failed = ['o1', 'o2', 'o3'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'timeout', erstellt: '2027-03-01T08:00:00Z' }))
+  const fail = (route: Route) => route.fulfill({ status: 503, json: { fehler: 'stoerung', meldung: 'Störung.' } })
+  await mockApi(page, {
+    'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen, sitzungen: [] },
+    'GET /internal/outbox/failed': (route: Route) => {
+      loads++
+      return route.fulfill({ json: failed })
+    },
+    'PUT /internal/ops/retention/members': (route: Route) => route.fulfill({ status: 400, json: { fehler: 'validierung', meldung: 'Bitte prüfen.', felder: { tage: 'ungueltig' } } }),
+    'POST /internal/outbox/o1/retry': (route: Route) => route.fulfill({ status: 204 }),
+    'POST /internal/outbox/o2/retry': fail,
+  })
+  await page.goto('/internal/ops/retention')
+  await page.getByRole('row', { name: /Ehemalige/ }).getByRole('button', { name: 'Frist ändern' }).click()
+  let frist = dialog(page, 'Frist für Ehemalige')
+  await frist.getByLabel('Frist in Tagen').fill('3000')
+  await frist.getByLabel('Beschlossen am').fill('2027-02-01')
+  await frist.getByRole('button', { name: 'Speichern' }).click()
+  await expect(frist.locator('.action-error')).toContainText('Tage: Bitte 0 bis 3650 Tage angeben.')
+  await frist.getByRole('button', { name: 'Abbrechen' }).click()
+  await page.getByRole('row', { name: /Anträge/ }).getByRole('button', { name: 'Frist ändern' }).click()
+  frist = dialog(page, 'Frist für Anträge')
+  await expect(frist.getByLabel('Beschlossen am')).toHaveValue('')
+  await expect(frist.getByLabel('Frist in Tagen')).toHaveValue('365')
+  await expect(page.locator('.action-error')).toHaveCount(0)
+  await frist.getByRole('button', { name: 'Abbrechen' }).click()
+
+  await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: /^Postausgang/ }).click()
+  await expect.poll(() => loads).toBe(1)
+  await page.getByRole('button', { name: 'Alle 3 erneut senden' }).click()
+  await dialog(page, 'Mails erneut senden?').getByRole('button', { name: '3 Mails erneut senden' }).click()
+  await expect(page.locator('fv-hinweise').getByText('1 von 3 neuen Versuchen geplant.')).toBeVisible()
+  await expect.poll(() => loads).toBe(2)
+  await expect(page.locator('.top-error, .action-error')).toContainText('Der Dienst antwortet gerade nicht.')
+})
+
+test('a dangerous question starts on Abbrechen, so Enter alone does nothing', async ({ page }) => {
+  let posts = 0
+  await mockApi(page, {
+    'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen: [], sitzungen: [{ person: 'p2', name: 'Bea', anzahl: 1, zuletzt_genutzt: '2027-03-01T08:00:00Z' }] },
+    'POST /internal/ops/end-sessions': (route: Route) => (posts++, route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/ops/sessions')
+  await page.getByRole('button', { name: 'Sitzungen beenden' }).click()
+  await expect(dialog(page, 'Sitzungen beenden?').getByRole('button', { name: 'Abbrechen' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog(page, 'Sitzungen beenden?')).toHaveCount(0)
+  expect(posts).toBe(0)
 })
