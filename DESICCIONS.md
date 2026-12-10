@@ -90,7 +90,7 @@ The Playwright tests run the Vite dev server on a phone viewport and answer `/ap
 `fv@.service` serves all services (`fv@mitglied`, `fv@betreuung`, `fv@dokumente`, `fv@abfragen`), each with its own user, settings file and state directory. The nightly PocketBase backup runs inside the service at 02:00; `fv-backup@.timer` copies it with restic at 03:00.
 
 ## D20 · English code, German contract
-Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.
+Identifiers, comments, CSS classes and slot names are English. Custom element tag names stay German (`fv-feld`, `bt-tageswahl` …), because seiten-und-api.md fixes them. JSON keys, URL paths, error codes and UI text stay German as before. For URL paths, D31 changes this: technical and staff paths are English. Component classes keep the tag prefix (`Fv`, `Mv`, `Bt`, `Dk`) and use English words, for example `BtDayChoice` for `bt-tageswahl`.
 
 ## D21 · Holiday day page: date in the URL, id in the API
 `/intern/ferien/{zeitraum}/tag/{datum}` takes the date, as seiten-und-api.md names it. The page finds the day of the period with that date and asks the API by day id (`?tag=`), because an id stays valid when a day is moved.
@@ -127,3 +127,6 @@ Switchable per holiday period, with a hold time of 1 to 168 hours (default 48). 
 ## D30 · Homepage and DOK-02 are not part of this repository
 `umsetzungsplanung.md` gives the homepage (WEB-01/02) to the editors as a separate track. This repository delivers only what the plan asks for there: the four stable entries `/beitritt`, `/kuendigung`, `/mittag`, `/ferien`, the deadline behavior (an old link after the deadline creates nothing, cancellation stays possible) and the `test-period` command. All three are tested. DOK-02 (editing together at the same time) is "Im Eigenbau nicht vorgesehen". If the board needs it, a hosted Nextcloud replaces S5, and S5 exports its folder tree as ZIP for the move. That export is built and tested.
 Confirmed on 2026-12-09: neither the homepage nor DOK-02 is built in this repository.
+
+## D31 · English paths for technical and staff routes
+Since 2026-12-10, at the owner's request, technical and staff paths are English: `/api/v1/internal/...`, the page area `/internal/...` and the sign-in routes `/auth/login`, `/auth/callback`, `/auth/dev`, `/auth/logout`. The public end-user API and the public pages stay German (`/api/v1/ferien`, `/beitritt`, `/umfrage/...` and so on), and so do JSON keys, query parameters and error codes. This changes D20 for URL paths. `docs/implementierung/seiten-und-api.md` still shows the old German paths.

@@ -38,8 +38,8 @@ func setup(t *testing.T, capacity ...int) *fixture {
 
 func setupOn(t *testing.T, env *testutil.Env, capacity ...int) *fixture {
 	f := &fixture{env: env, lead: env.Login("leitung", lead), team: env.Login("team", team)}
-	env.Do("PUT", "/api/v1/intern/betrieb/fristen/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
-	p := env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{
+	env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	p := env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{
 		"kennung": "ostern-2027", "bezeichnung": "Ostern 2027", "zeiten": []string{"12:00", "14:00"},
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(48 * time.Hour),
 	}, &f.lead).Expect(t, 201).JSON(t)
@@ -48,12 +48,12 @@ func setupOn(t *testing.T, env *testutil.Env, capacity ...int) *fixture {
 	for i, c := range capacity {
 		specs = append(specs, map[string]any{"datum": fmt.Sprintf("2027-03-%02d", 29+i), "kapazitaet": c})
 	}
-	got := env.Do("PUT", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/tage", specs, &f.lead).Expect(t, 200).JSON(t)
+	got := env.Do("PUT", "/api/v1/internal/holiday/periods/"+f.period+"/days", specs, &f.lead).Expect(t, 200).JSON(t)
 	for _, d := range got["tage"].([]any) {
 		f.days = append(f.days, d.(map[string]any)["id"].(string))
 		f.dates = append(f.dates, d.(map[string]any)["datum"].(string))
 	}
-	env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
 	return f
 }
 
@@ -110,7 +110,7 @@ func TestFiftyConcurrentRequestsForOnePlace(t *testing.T) {
 	if got := f.free(t); got[0] != 0 {
 		t.Fatalf("free %v", got)
 	}
-	list := f.env.Do("GET", "/api/v1/intern/ferien/tagesliste?tag="+f.days[0], nil, &f.team).Expect(t, 200).JSON(t)
+	list := f.env.Do("GET", "/api/v1/internal/holiday/day-list?tag="+f.days[0], nil, &f.team).Expect(t, 200).JSON(t)
 	if len(list["teilnehmer"].([]any)) != 1 {
 		t.Fatal("day list does not match")
 	}
@@ -201,7 +201,7 @@ func TestValidationAndWindow(t *testing.T) {
 	if r["fehler"] != "geschlossen" {
 		t.Fatal(r)
 	}
-	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen", booking(key(5), "A", f.days, "12:00"), &tm).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/bookings", booking(key(5), "A", f.days, "12:00"), &tm).Expect(t, 201)
 }
 
 func TestOriginAndRateLimit(t *testing.T) {
@@ -232,24 +232,24 @@ func TestCancelMoveCapacity(t *testing.T) {
 	a := f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "A", f.days[:1], "12:00"), nil).Expect(t, 201)
 	_ = a
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(2), "B", f.days[1:], "12:00"), nil).Expect(t, 201)
-	list := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen?kind=a", nil, &f.team).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+f.period+"/bookings?kind=a", nil, &f.team).Expect(t, 200).List(t)
 	if len(list) != 1 {
 		t.Fatal(list)
 	}
 	id := list[0]["id"].(string)
 
 	// Move to a full day leaves everything unchanged.
-	f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+id+"/umbuchen", map[string]string{"von": f.days[0], "nach": f.days[1]}, &f.team).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/holiday/bookings/"+id+"/move", map[string]string{"von": f.days[0], "nach": f.days[1]}, &f.team).Expect(t, 409)
 	if got := f.free(t); got[0] != 0 || got[1] != 0 {
 		t.Fatal(got)
 	}
 	// Capacity cannot fall below occupancy.
-	f.env.Do("PATCH", "/api/v1/intern/ferien/tage/"+f.days[0], map[string]int{"kapazitaet": 0}, &f.lead).Expect(t, 409)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/tage/"+f.days[0], map[string]int{"kapazitaet": 2}, &f.team).Expect(t, 403)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/days/"+f.days[0], map[string]int{"kapazitaet": 0}, &f.lead).Expect(t, 409)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/days/"+f.days[0], map[string]int{"kapazitaet": 2}, &f.team).Expect(t, 403)
 
 	// Cancel twice frees exactly one place.
-	r := f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+id+"/storno", map[string]any{"tage": []string{f.days[0]}}, &f.team).Expect(t, 200).JSON(t)
-	r2 := f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+id+"/storno", map[string]any{"tage": []string{f.days[0]}}, &f.team).Expect(t, 200).JSON(t)
+	r := f.env.Do("POST", "/api/v1/internal/holiday/bookings/"+id+"/cancel", map[string]any{"tage": []string{f.days[0]}}, &f.team).Expect(t, 200).JSON(t)
+	r2 := f.env.Do("POST", "/api/v1/internal/holiday/bookings/"+id+"/cancel", map[string]any{"tage": []string{f.days[0]}}, &f.team).Expect(t, 200).JSON(t)
 	if r["storniert"].(float64) != 1 || r2["storniert"].(float64) != 0 {
 		t.Fatal(r, r2)
 	}
@@ -261,7 +261,7 @@ func TestCancelMoveCapacity(t *testing.T) {
 
 func TestWaitlist(t *testing.T) {
 	f := setup(t, 1)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"warteliste": true}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/periods/"+f.period, map[string]any{"warteliste": true}, &f.lead).Expect(t, 200)
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "A", f.days, "12:00"), nil).Expect(t, 201)
 	b := booking(key(2), "B", f.days, "12:00")
 	b["warteliste"] = true
@@ -272,7 +272,7 @@ func TestWaitlist(t *testing.T) {
 	if got := f.free(t); got[0] != 0 {
 		t.Fatal("waitlist counted as booked", got)
 	}
-	list := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen", nil, &f.team).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+f.period+"/bookings", nil, &f.team).Expect(t, 200).List(t)
 	var first, waiting string
 	for _, b := range list {
 		pl := b["plaetze"].([]any)[0].(map[string]any)
@@ -282,9 +282,9 @@ func TestWaitlist(t *testing.T) {
 			first = b["id"].(string)
 		}
 	}
-	f.env.Do("POST", "/api/v1/intern/ferien/plaetze/"+waiting+"/nachruecken", nil, &f.team).Expect(t, 409)
-	f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+first+"/storno", map[string]any{}, &f.team).Expect(t, 200)
-	f.env.Do("POST", "/api/v1/intern/ferien/plaetze/"+waiting+"/nachruecken", nil, &f.team).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/holiday/places/"+waiting+"/promote", nil, &f.team).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/holiday/bookings/"+first+"/cancel", map[string]any{}, &f.team).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/internal/holiday/places/"+waiting+"/promote", nil, &f.team).Expect(t, 204)
 	if got := f.free(t); got[0] != 0 {
 		t.Fatal(got)
 	}
@@ -294,7 +294,7 @@ func TestDoubleBookingMarkedAndBulkCancel(t *testing.T) {
 	f := setup(t, 5)
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "Mia", f.days, "12:00"), nil).Expect(t, 201)
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(2), "mia", f.days, "14:00"), nil).Expect(t, 201)
-	list := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen", nil, &f.team).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+f.period+"/bookings", nil, &f.team).Expect(t, 200).List(t)
 	ids := []string{}
 	for _, b := range list {
 		if b["moegliche_doppelbuchung"] != true {
@@ -302,8 +302,8 @@ func TestDoubleBookingMarkedAndBulkCancel(t *testing.T) {
 		}
 		ids = append(ids, b["id"].(string))
 	}
-	f.env.Do("POST", "/api/v1/intern/ferien/sammelstorno", map[string]any{"buchungen": ids}, &f.team).Expect(t, 403)
-	f.env.Do("POST", "/api/v1/intern/ferien/sammelstorno", map[string]any{"buchungen": ids}, &f.lead).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/internal/holiday/bulk-cancel", map[string]any{"buchungen": ids}, &f.team).Expect(t, 403)
+	f.env.Do("POST", "/api/v1/internal/holiday/bulk-cancel", map[string]any{"buchungen": ids}, &f.lead).Expect(t, 200)
 	if got := f.free(t); got[0] != 5 {
 		t.Fatal(got)
 	}
@@ -312,30 +312,30 @@ func TestDoubleBookingMarkedAndBulkCancel(t *testing.T) {
 func TestExportsAndRoles(t *testing.T) {
 	f := setup(t, 2)
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(1), "A", f.days, "12:00"), nil).Expect(t, 201)
-	r := f.env.Do("GET", "/api/v1/intern/ferien/export/tagesliste.xlsx?tag="+f.days[0], nil, &f.team).Expect(t, 200)
+	r := f.env.Do("GET", "/api/v1/internal/holiday/export/day-list.xlsx?tag="+f.days[0], nil, &f.team).Expect(t, 200)
 	if !strings.Contains(r.Header.Get("Content-Disposition"), "attachment") {
 		t.Fatal(r.Header)
 	}
-	f.env.Do("GET", "/api/v1/intern/ferien/export/buchungen.xlsx?zeitraum="+f.period, nil, &f.team).Expect(t, 403)
-	f.env.Do("GET", "/api/v1/intern/ferien/export/buchungen.xlsx?zeitraum="+f.period, nil, &f.lead).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/holiday/export/bookings.xlsx?zeitraum="+f.period, nil, &f.team).Expect(t, 403)
+	f.env.Do("GET", "/api/v1/internal/holiday/export/bookings.xlsx?zeitraum="+f.period, nil, &f.lead).Expect(t, 200)
 	// Archive: the team no longer sees the period.
-	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "geschlossen"}, &f.lead).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/status", map[string]string{"status": "geschlossen"}, &f.lead).Expect(t, 200)
 	// Archiving waits until the last day is over.
-	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 409)
 	last, _ := time.Parse("2006-01-02", f.dates[len(f.dates)-1])
 	f.env.Now = last.Add(36 * time.Hour)
 	f.lead, f.team = f.env.Login("leitung", lead), f.env.Login("team", team)
-	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 200)
-	f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period, nil, &f.team).Expect(t, 404)
-	f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+f.period, nil, &f.lead).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/status", map[string]string{"status": "archiviert"}, &f.lead).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/holiday/periods/"+f.period, nil, &f.team).Expect(t, 404)
+	f.env.Do("GET", "/api/v1/internal/holiday/periods/"+f.period, nil, &f.lead).Expect(t, 200)
 	f.env.Do("GET", "/api/v1/ferien/ostern-2027/tage", nil, nil).Expect(t, 404)
 }
 
 func TestOpeningNeedsRetentionPeriod(t *testing.T) {
 	env := testutil.New(t, care.Definition(), now)
 	l := env.Login("leitung", lead)
-	p := env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{"kennung": "sommer", "bezeichnung": "Sommer"}, &l).Expect(t, 201).JSON(t)
-	env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+p["id"].(string)+"/status", map[string]string{"status": "offen"}, &l).Expect(t, 409)
+	p := env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{"kennung": "sommer", "bezeichnung": "Sommer"}, &l).Expect(t, 201).JSON(t)
+	env.Do("POST", "/api/v1/internal/holiday/periods/"+p["id"].(string)+"/status", map[string]string{"status": "offen"}, &l).Expect(t, 409)
 }
 
 func TestHolidayMailing(t *testing.T) {
@@ -344,11 +344,11 @@ func TestHolidayMailing(t *testing.T) {
 	b := booking(key(2), "B", f.days[1:], "12:00")
 	b["kontakte"] = []map[string]string{{"name": "X", "telefon": "1", "email": "x@example.org"}}
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", b, nil).Expect(t, 201)
-	r := f.env.Do("GET", "/api/v1/intern/sendungen/empfaenger?zielgruppe=ferientag:"+f.days[0], nil, &f.lead).Expect(t, 200).JSON(t)
+	r := f.env.Do("GET", "/api/v1/internal/mailings/recipients?zielgruppe=ferientag:"+f.days[0], nil, &f.lead).Expect(t, 200).JSON(t)
 	if r["anzahl"].(float64) != 1 {
 		t.Fatal(r)
 	}
-	r = f.env.Do("GET", "/api/v1/intern/sendungen/empfaenger?zielgruppe=ferien:"+f.period, nil, &f.lead).Expect(t, 200).JSON(t)
+	r = f.env.Do("GET", "/api/v1/internal/mailings/recipients?zielgruppe=ferien:"+f.period, nil, &f.lead).Expect(t, 200).JSON(t)
 	if r["anzahl"].(float64) != 2 {
 		t.Fatal(r)
 	}
@@ -358,16 +358,16 @@ func TestHolidayMailing(t *testing.T) {
 func TestNewPeriodAndSchoolYearReturnEmptyLists(t *testing.T) {
 	env := testutil.New(t, care.Definition(), now)
 	l := env.Login("leitung", lead)
-	p := env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{"kennung": "neu-2027", "bezeichnung": "Neu"}, &l).Expect(t, 201).JSON(t)
-	got := string(env.Do("GET", "/api/v1/intern/ferien/zeitraeume/neu-2027", nil, &l).Expect(t, 200).Body)
+	p := env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{"kennung": "neu-2027", "bezeichnung": "Neu"}, &l).Expect(t, 201).JSON(t)
+	got := string(env.Do("GET", "/api/v1/internal/holiday/periods/neu-2027", nil, &l).Expect(t, 200).Body)
 	if !strings.Contains(got, `"zeiten":[]`) || !strings.Contains(got, `"tage":[]`) {
 		t.Fatalf("period: %s", got)
 	}
-	if b := string(env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+p["id"].(string)+"/buchungen", nil, &l).Expect(t, 200).Body); b != "[]" {
+	if b := string(env.Do("GET", "/api/v1/internal/holiday/periods/"+p["id"].(string)+"/bookings", nil, &l).Expect(t, 200).Body); b != "[]" {
 		t.Fatalf("bookings: %s", b)
 	}
-	env.Do("POST", "/api/v1/intern/mittag/schuljahre", map[string]any{"kennung": "2027-28", "bezeichnung": "SJ", "beginn": "2027-09-14", "ende": "2028-07-30"}, &l).Expect(t, 201)
-	y := string(env.Do("GET", "/api/v1/intern/mittag/schuljahre/2027-28", nil, &l).Expect(t, 200).Body)
+	env.Do("POST", "/api/v1/internal/lunch/school-years", map[string]any{"kennung": "2027-28", "bezeichnung": "SJ", "beginn": "2027-09-14", "ende": "2028-07-30"}, &l).Expect(t, 201)
+	y := string(env.Do("GET", "/api/v1/internal/lunch/school-years/2027-28", nil, &l).Expect(t, 200).Body)
 	if !strings.Contains(y, `"essenstage":[]`) || !strings.Contains(y, `"zeiten_je_tag":{}`) {
 		t.Fatalf("school year: %s", y)
 	}
@@ -377,8 +377,8 @@ func TestNewPeriodAndSchoolYearReturnEmptyLists(t *testing.T) {
 // and an unconfirmed booking frees its places after the hold time.
 func TestConfirmByLink(t *testing.T) {
 	f := setup(t, 1, 1)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 0}, &f.lead).Expect(t, 422)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 24}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/periods/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 0}, &f.lead).Expect(t, 422)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/periods/"+f.period, map[string]any{"bestaetigung_per_link": true, "haltezeit_stunden": 24}, &f.lead).Expect(t, 200)
 	if _, err := f.env.S.Outbox.Run(f.env.App); err != nil {
 		t.Fatal(err)
 	}
@@ -416,11 +416,11 @@ func TestConfirmByLink(t *testing.T) {
 	f.env.Do("POST", "/api/v1/ferien/bestaetigung", map[string]string{"token": tok}, nil).Expect(t, 200) // second click
 
 	// Staff entries need no link.
-	s := f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+f.period+"/buchungen", booking(key(3), "Cem", f.days[1:], "12:00"), &f.team).Expect(t, 201).JSON(t)
+	s := f.env.Do("POST", "/api/v1/internal/holiday/periods/"+f.period+"/bookings", booking(key(3), "Cem", f.days[1:], "12:00"), &f.team).Expect(t, 201).JSON(t)
 	if s["vorlaeufig"] == true {
 		t.Fatal(s)
 	}
-	f.env.Do("POST", "/api/v1/intern/ferien/buchungen/"+s["id"].(string)+"/storno", map[string]any{"tage": f.days[1:]}, &f.team)
+	f.env.Do("POST", "/api/v1/internal/holiday/bookings/"+s["id"].(string)+"/cancel", map[string]any{"tage": f.days[1:]}, &f.team)
 
 	// Not confirmed in time: the place is free again, and the old link no longer works.
 	f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(4), "Dora", f.days[1:], "12:00"), nil).Expect(t, 201)
@@ -467,7 +467,7 @@ func TestConfirmByLink(t *testing.T) {
 // limit of confirmations gets no booking and no held place.
 func TestConfirmByLinkRespectsAddressLimit(t *testing.T) {
 	f := setup(t, 20)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+f.period, map[string]any{"bestaetigung_per_link": true}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/periods/"+f.period, map[string]any{"bestaetigung_per_link": true}, &f.lead).Expect(t, 200)
 	for i := range 5 {
 		f.env.Do("POST", "/api/v1/ferien/ostern-2027/buchungen", booking(key(i), fmt.Sprintf("K%d", i), f.days, "12:00"), nil).Expect(t, 201)
 	}

@@ -96,7 +96,7 @@ func cancellationJSON(r *core.Record) map[string]any {
 func registerInternal(s *app.Service, in *auth.Internal) {
 	d := func() *Membership { return domainOf(s) }
 
-	in.GET("/uebersicht", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/overview", board, func(e *core.RequestEvent, p *access.Person) error {
 		today := clock.Today(s.Clock)
 		out := map[string]any{}
 		for k, q := range map[string]string{
@@ -125,7 +125,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	})
 
 	// --- applications
-	in.GET("/antraege", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/applications", board, func(e *core.RequestEvent, p *access.Person) error {
 		filter, params := "id != ''", dbx.Params{}
 		if st := e.Request.URL.Query().Get("status"); st != "" {
 			filter, params["s"] = "status = {:s}", statusFromAPI(st)
@@ -140,7 +140,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, out)
 	})
-	in.GET("/antraege/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/applications/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := s.App.FindRecordById("applications", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()
@@ -156,7 +156,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	type noteBody struct {
 		Note string `json:"notiz"`
 	}
-	in.POST("/antraege/{id}/pruefen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/applications/{id}/check", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b noteBody
 		if err := web.Read(e, &b); err != nil {
 			return err
@@ -166,7 +166,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/antraege/{id}/aufnehmen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/applications/{id}/admit", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Joined string `json:"eintritt_am"`
 		}
@@ -179,8 +179,8 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, map[string]int{"mitgliedsnummer": no})
 	})
-	for path, to := range map[string]string{"ablehnen": "rejected", "zurueckziehen": "withdrawn"} {
-		in.POST("/antraege/{id}/"+path, board, func(e *core.RequestEvent, p *access.Person) error {
+	for path, to := range map[string]string{"reject": "rejected", "withdraw": "withdrawn"} {
+		in.POST("/applications/{id}/"+path, board, func(e *core.RequestEvent, p *access.Person) error {
 			var b noteBody
 			if err := web.Read(e, &b); err != nil {
 				return err
@@ -193,14 +193,14 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	}
 
 	// --- members
-	in.GET("/mitglieder", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/members", board, func(e *core.RequestEvent, p *access.Person) error {
 		rows, total, err := Members(s.App, listQuery(e))
 		if err != nil {
 			return err
 		}
 		return e.JSON(200, map[string]any{"eintraege": rows, "gesamt": total})
 	})
-	in.POST("/mitglieder", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/members", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b ManualInput
 		if err := web.Read(e, &b); err != nil {
 			return err
@@ -218,7 +218,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return r, nil
 	}
-	in.GET("/mitglieder/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/members/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := memberFor(e)
 		if err != nil {
 			return err
@@ -244,7 +244,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		out["kuendigungen"] = cl
 		return e.JSON(200, out)
 	})
-	in.PATCH("/mitglieder/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/members/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := memberFor(e)
 		if err != nil {
 			return err
@@ -268,7 +268,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, memberRow(r))
 	})
-	in.PUT("/mitglieder/{id}/angehoerige", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.PUT("/members/{id}/relatives", board, func(e *core.RequestEvent, p *access.Person) error {
 		var rs []Relative
 		if err := web.Read(e, &rs); err != nil {
 			return err
@@ -278,7 +278,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.GET("/mitglieder/{id}/mandat", mandate, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/members/{id}/mandate", mandate, func(e *core.RequestEvent, p *access.Person) error {
 		m, err := d().MandateFull(s.App, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -286,7 +286,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		e.Response.Header().Set("Cache-Control", "no-store")
 		return e.JSON(200, m)
 	})
-	in.PUT("/mitglieder/{id}/mandat", mandate, func(e *core.RequestEvent, p *access.Person) error {
+	in.PUT("/members/{id}/mandate", mandate, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Holder  string `json:"kontoinhaber"`
 			IBAN    string `json:"iban"`
@@ -301,7 +301,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, map[string]string{"mandatsreferenz": ref})
 	})
-	in.POST("/mitglieder/{id}/kuendigung-zuruecknehmen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/members/{id}/withdraw-cancellation", board, func(e *core.RequestEvent, p *access.Person) error {
 		if err := d().Revoke(s.App, e.Request.PathValue("id"), p); err != nil {
 			return err
 		}
@@ -309,7 +309,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	})
 
 	// --- cancellations
-	in.GET("/kuendigungen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/cancellations", board, func(e *core.RequestEvent, p *access.Person) error {
 		filter, params := "id != ''", dbx.Params{}
 		if st := e.Request.URL.Query().Get("status"); st != "" {
 			filter, params["s"] = "status = {:s}", statusFromAPI(st)
@@ -324,7 +324,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/kuendigungen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/cancellations", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b CancellationInput
 		if err := web.Read(e, &b); err != nil {
 			return err
@@ -335,7 +335,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(201, map[string]string{"id": id})
 	})
-	in.GET("/kuendigungen/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/cancellations/{id}", board, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := s.App.FindRecordById("cancellations", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()
@@ -348,7 +348,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		m["vorschlaege"] = sug
 		return e.JSON(200, m)
 	})
-	in.POST("/kuendigungen/{id}/zuordnen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/cancellations/{id}/assign", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Member string `json:"mitglied"`
 		}
@@ -360,7 +360,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/kuendigungen/{id}/bestaetigen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/cancellations/{id}/confirm", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Effective string `json:"wirksam_zum"`
 		}
@@ -372,7 +372,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/kuendigungen/{id}/zurueckweisen", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/cancellations/{id}/refuse", board, func(e *core.RequestEvent, p *access.Person) error {
 		var b noteBody
 		if err := web.Read(e, &b); err != nil {
 			return err
@@ -384,7 +384,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	})
 
 	// --- former members and exports
-	in.GET("/ehemalige", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/former", board, func(e *core.RequestEvent, p *access.Person) error {
 		rows, total, err := Former(s.App, listQuery(e))
 		if err != nil {
 			return err
@@ -392,7 +392,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		return e.JSON(200, map[string]any{"eintraege": rows, "gesamt": total})
 	})
 	stamp := func() string { return "Stand " + s.Clock().In(clock.Berlin).Format("02.01.2006 15:04") }
-	in.GET("/export/mitglieder.xlsx", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/export/members.xlsx", board, func(e *core.RequestEvent, p *access.Person) error {
 		withBank := e.Request.URL.Query().Get("bank") == "1"
 		if withBank && !p.Has(RoleMandate) {
 			return web.Forbidden()
@@ -431,7 +431,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return xlsx.Send(e, "mitglieder-"+clock.Today(s.Clock)+".xlsx", "Mitglieder", head, rows)
 	})
-	in.GET("/export/ehemalige.xlsx", board, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/export/former.xlsx", board, func(e *core.RequestEvent, p *access.Person) error {
 		q := listQuery(e)
 		q.Page = 0
 		list, _, err := Former(s.App, q)

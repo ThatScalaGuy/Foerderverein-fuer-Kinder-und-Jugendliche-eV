@@ -112,7 +112,7 @@ export function startPublic(service: string, routes: Route[]) {
   const draw = () =>
     render(
       html`<fv-seite service=${service}>
-        <a slot="account" class="header-link" href="/intern/">Interner Bereich</a>
+        <a slot="account" class="header-link" href="/internal/">Interner Bereich</a>
         ${keyed(location.pathname, resolve(routes) ?? html`<h1>Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>`)}
         <span slot="footer"><a href="/datenschutz">Datenschutz</a></span>
       </fv-seite>`,
@@ -133,7 +133,7 @@ export async function startIntern(service: string, nav: NavItem[], routes: Route
     return
   }
   if (!me) {
-    location.href = '/anmelden?ziel=' + encodeURIComponent(location.pathname + location.search)
+    location.href = '/auth/login?ziel=' + encodeURIComponent(location.pathname + location.search)
     return
   }
   if (!hasRole(...roles)) {
@@ -155,7 +155,7 @@ export async function startIntern(service: string, nav: NavItem[], routes: Route
           ${nav
             .filter((n) => !n.roles || hasRole(...n.roles))
             .map((n) => {
-              const active = n.href === '/intern/' ? p === '/intern/' || p === '/intern' : p.startsWith(n.href)
+              const active = n.href === '/internal/' ? p === '/internal/' || p === '/internal' : p.startsWith(n.href)
               return html`<li><a href=${n.href} aria-current=${active ? 'page' : 'false'}>${n.label}</a></li>`
             })}
         </ul>

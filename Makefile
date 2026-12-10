@@ -21,7 +21,7 @@ build: web
 		CGO_ENABLED=0 go build $(BUILDFLAGS) -o bin/$$name ./cmd/$$dir || exit 1; \
 	done
 
-# Dev builds contain the test sign-in /anmelden/entwicklung. Never deploy them.
+# Dev builds contain the test sign-in /auth/dev. Never deploy them.
 dev: web
 	@mkdir -p bin
 	@for s in $(SERVICES); do \

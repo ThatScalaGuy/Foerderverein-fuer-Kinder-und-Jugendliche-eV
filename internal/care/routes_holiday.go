@@ -17,7 +17,7 @@ import (
 )
 
 func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain) {
-	in.GET("/ferien/zeitraeume", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/periods", team, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("holiday_periods", "id != ''", "-created", 0, 0)
 		if err != nil {
 			return err
@@ -30,32 +30,32 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/ferien/zeitraeume", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/periods", lead, func(e *core.RequestEvent, p *access.Person) error {
 		col, _ := s.App.FindCachedCollectionByNameOrId("holiday_periods")
 		return savePeriod(s, e, p, "holiday_periods", core.NewRecord(col), false)
 	})
-	in.GET("/ferien/zeitraeume/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/periods/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return e.JSON(200, periodJSON(s, r))
 	})
-	in.PATCH("/ferien/zeitraeume/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/holiday/periods/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return savePeriod(s, e, p, "holiday_periods", r, false)
 	})
-	in.POST("/ferien/zeitraeume/{id}/status", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/periods/{id}/status", lead, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return setStatus(s, e, p, r, DataHoliday)
 	})
-	in.PUT("/ferien/zeitraeume/{id}/tage", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.PUT("/holiday/periods/{id}/days", lead, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -69,7 +69,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, periodJSON(s, r))
 	})
-	in.PATCH("/ferien/tage/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/holiday/days/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Capacity int `json:"kapazitaet"`
 		}
@@ -81,7 +81,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.NoContent(204)
 	})
-	in.GET("/ferien/zeitraeume/{id}/belegung", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/periods/{id}/occupancy", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -92,7 +92,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, map[string]any{"erstellt": s.Clock().UTC(), "tage": days})
 	})
-	in.GET("/ferien/zeitraeume/{id}/buchungen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/periods/{id}/bookings", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -104,7 +104,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, rows)
 	})
-	in.POST("/ferien/zeitraeume/{id}/buchungen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/periods/{id}/bookings", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := periodFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -131,7 +131,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return b, r, nil
 	}
-	in.GET("/ferien/buchungen/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/bookings/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		b, r, err := bookingFor(e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -155,7 +155,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		m["plaetze"] = places
 		return e.JSON(200, m)
 	})
-	in.PATCH("/ferien/buchungen/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/holiday/bookings/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		b, r, err := bookingFor(e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -165,7 +165,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return correct(s, e, p, b)
 	})
-	in.POST("/ferien/buchungen/{id}/storno", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/bookings/{id}/cancel", team, func(e *core.RequestEvent, p *access.Person) error {
 		if _, _, err := bookingFor(e.Request.PathValue("id"), p); err != nil {
 			return err
 		}
@@ -181,7 +181,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, map[string]int{"storniert": n})
 	})
-	in.POST("/ferien/buchungen/{id}/umbuchen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/bookings/{id}/move", team, func(e *core.RequestEvent, p *access.Person) error {
 		if _, _, err := bookingFor(e.Request.PathValue("id"), p); err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		return e.NoContent(204)
 	})
 	// Bulk cancel against blocked places (BET-04): the lead marks bookings and cancels them in one step.
-	in.POST("/ferien/sammelstorno", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/bulk-cancel", lead, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Bookings []string `json:"buchungen"`
 		}
@@ -219,7 +219,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return e.JSON(200, map[string]int{"storniert": total})
 	})
-	in.POST("/ferien/plaetze/{id}/nachruecken", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/holiday/places/{id}/promote", team, func(e *core.RequestEvent, p *access.Person) error {
 		pl, err := s.App.FindRecordById("holiday_places", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()
@@ -244,7 +244,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 		}
 		return day, r, nil
 	}
-	in.GET("/ferien/tagesliste", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/day-list", team, func(e *core.RequestEvent, p *access.Person) error {
 		day, r, err := dayFor(e.Request.URL.Query().Get("tag"), p)
 		if err != nil {
 			return err
@@ -259,11 +259,11 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 			"gebucht": booked, "frei": max(day.GetInt("capacity")-booked, 0), "erstellt": s.Clock().UTC(), "teilnehmer": list,
 		})
 	})
-	in.GET("/ferien/export/{liste}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/holiday/export/{liste}", team, func(e *core.RequestEvent, p *access.Person) error {
 		q := e.Request.URL.Query()
 		stamp := "Stand " + s.Clock().In(clock.Berlin).Format("02.01.2006 15:04")
 		switch e.Request.PathValue("liste") {
-		case "tagesliste.xlsx":
+		case "day-list.xlsx":
 			day, _, err := dayFor(q.Get("tag"), p)
 			if err != nil {
 				return err
@@ -280,7 +280,7 @@ func registerHolidayInternal(s *app.Service, in *auth.Internal, d func() *Domain
 			_ = audit.Log(s.App, p, "export_tagesliste", "holiday_days", day.Id)
 			return xlsx.Send(e, "ferien-tagesliste-"+day.GetString("date")+".xlsx", "Tagesliste",
 				[]string{"Ende", "Nachname", "Vorname", "Klasse", "Kontakt", "Telefon", "Telefon 2", "Buchung"}, rows)
-		case "buchungen.xlsx":
+		case "bookings.xlsx":
 			if !p.Has(RoleLead) {
 				return web.Forbidden()
 			}

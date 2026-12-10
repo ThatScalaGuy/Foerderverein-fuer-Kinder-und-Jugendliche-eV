@@ -133,33 +133,33 @@ const holiday = {
 test('holiday day list: the date in the URL loads the list of that day', async ({ page }) => {
   const asked: string[] = []
   await mockApi(page, {
-    'GET /intern/ich': lead,
-    'GET /intern/ferien/zeitraeume/sommer': holiday,
-    'GET /intern/ferien/tagesliste': (route: Route) => {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/holiday/day-list': (route: Route) => {
       asked.push(new URL(route.request().url()).searchParams.get('tag') ?? '')
       return route.fulfill({ json: { datum: '2027-08-02', zeitraum: 'Sommerferien 2027', kapazitaet: 10, gebucht: 1, frei: 9, erstellt: '2027-07-01T08:00:00Z',
         teilnehmer: [{ buchungsnummer: 'AB12', vorname: 'Ben', nachname: 'Muster', klasse: '2a', ende: '12:00', kontakt: 'Eltern', telefon: '1', status: 'belegt' }] } })
     },
   })
-  await page.goto('/intern/ferien/sommer/tag/2027-08-02')
+  await page.goto('/internal/holiday/sommer/day/2027-08-02')
   await expect(page.getByText('Muster, Ben')).toBeVisible()
   expect(asked).toEqual(['d1'])
-  await page.goto('/intern/ferien/sommer/tag/2027-08-03')
+  await page.goto('/internal/holiday/sommer/day/2027-08-03')
   await expect(page.getByText('An diesem Datum hat der Zeitraum keinen Betreuungstag.')).toBeVisible()
 })
 
 test('holiday period settings: reminder and confirmation by link are sent', async ({ page }) => {
   let sent: Record<string, unknown> | null = null
   await mockApi(page, {
-    'GET /intern/ich': lead,
-    'GET /intern/ferien/zeitraeume/sommer': holiday,
-    'GET /intern/sendungen/zielgruppen': [{ id: 'ferien:p1', name: 'Ferienbetreuung Sommerferien 2027' }],
-    'PATCH /intern/ferien/zeitraeume/p1': (route: Route, body: Record<string, unknown>) => {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/mailings/audiences': [{ id: 'ferien:p1', name: 'Ferienbetreuung Sommerferien 2027' }],
+    'PATCH /internal/holiday/periods/p1': (route: Route, body: Record<string, unknown>) => {
       sent = body
       return route.fulfill({ json: holiday })
     },
   })
-  await page.goto('/intern/ferien/sommer')
+  await page.goto('/internal/holiday/sommer')
   await page.getByLabel('Buchungen aus dem Formular per Link bestätigen lassen').check()
   await page.getByLabel('Plätze reserviert für (Stunden)').fill('24')
   await page.getByLabel('Empfänger').selectOption('ferien:p1')

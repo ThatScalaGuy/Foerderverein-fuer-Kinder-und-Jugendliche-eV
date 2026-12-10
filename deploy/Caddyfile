@@ -13,7 +13,7 @@
 		X-Content-Type-Options "nosniff"
 		-Server
 	}
-	# Only /, the embedded files, /api/v1/*, /anmelden* and /abmelden pass.
+	# Only /, the embedded files, /api/v1/* and /auth/* pass.
 	# The PocketBase API and dashboard stay internal (SSH tunnel for operators).
 	@blocked {
 		path /_ /_/*

@@ -43,38 +43,38 @@ var now = time.Date(2027, 3, 1, 10, 0, 0, 0, time.UTC)
 
 func TestRolesAndCSRF(t *testing.T) {
 	env := testutil.New(t, def(), now)
-	env.Do("GET", "/api/v1/intern/team", nil, nil).Expect(t, 401)
+	env.Do("GET", "/api/v1/internal/team", nil, nil).Expect(t, 401)
 	lead := env.Login("lead", "test-leitung")
-	env.Do("GET", "/api/v1/intern/team", nil, &lead).Expect(t, 403)
+	env.Do("GET", "/api/v1/internal/team", nil, &lead).Expect(t, 403)
 	team := env.Login("team", "test-team")
-	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 200)
-	env.Do("POST", "/api/v1/intern/team", map[string]any{}, &team).Expect(t, 204)
+	env.Do("GET", "/api/v1/internal/team", nil, &team).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/team", map[string]any{}, &team).Expect(t, 204)
 
 	bad := team
 	bad.CSRF = "falsch"
-	env.Do("POST", "/api/v1/intern/team", map[string]any{}, &bad).Expect(t, 403)
+	env.Do("POST", "/api/v1/internal/team", map[string]any{}, &bad).Expect(t, 403)
 
 	// Ending sessions takes effect on the next request.
-	env.Do("POST", "/api/v1/intern/betrieb/sitzungen-beenden", map[string]string{"person": team.PersonID}, &lead).Expect(t, 200)
-	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 401)
+	env.Do("POST", "/api/v1/internal/ops/end-sessions", map[string]string{"person": team.PersonID}, &lead).Expect(t, 200)
+	env.Do("GET", "/api/v1/internal/team", nil, &team).Expect(t, 401)
 }
 
 // The page signs out with fetch and JSON; the answer names the next page.
 func TestSignOutEndsSession(t *testing.T) {
 	env := testutil.New(t, def(), now)
 	team := env.Login("team", "test-team")
-	r := env.Do("POST", "/abmelden", map[string]string{}, &team).Expect(t, 200).JSON(t)
+	r := env.Do("POST", "/auth/logout", map[string]string{}, &team).Expect(t, 200).JSON(t)
 	if r["ziel"] != "/" {
 		t.Fatalf("ziel = %v", r["ziel"])
 	}
-	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 401)
+	env.Do("GET", "/api/v1/internal/team", nil, &team).Expect(t, 401)
 }
 
 func TestSessionExpires(t *testing.T) {
 	env := testutil.New(t, def(), now)
 	team := env.Login("team", "test-team")
 	env.Now = now.Add(61 * time.Minute)
-	env.Do("GET", "/api/v1/intern/team", nil, &team).Expect(t, 401)
+	env.Do("GET", "/api/v1/internal/team", nil, &team).Expect(t, 401)
 }
 
 func TestBuiltinAPIHiddenBehindProxy(t *testing.T) {
@@ -89,13 +89,13 @@ func TestBuiltinAPIHiddenBehindProxy(t *testing.T) {
 func TestMailingDedupesAndSendsOncePerAddress(t *testing.T) {
 	env := testutil.New(t, def(), now)
 	lead := env.Login("lead", "test-leitung")
-	m := env.Do("POST", "/api/v1/intern/sendungen", map[string]string{"betreff": "Info", "text": "Hallo", "zielgruppe": "alle"}, &lead).Expect(t, 201).JSON(t)
+	m := env.Do("POST", "/api/v1/internal/mailings", map[string]string{"betreff": "Info", "text": "Hallo", "zielgruppe": "alle"}, &lead).Expect(t, 201).JSON(t)
 	id := m["id"].(string)
-	r := env.Do("POST", "/api/v1/intern/sendungen/"+id+"/senden", nil, &lead).Expect(t, 200).JSON(t)
+	r := env.Do("POST", "/api/v1/internal/mailings/"+id+"/send", nil, &lead).Expect(t, 200).JSON(t)
 	if r["empfaenger_anzahl"].(float64) != 2 {
 		t.Fatalf("recipients %v", r)
 	}
-	env.Do("POST", "/api/v1/intern/sendungen/"+id+"/senden", nil, &lead).Expect(t, 409)
+	env.Do("POST", "/api/v1/internal/mailings/"+id+"/send", nil, &lead).Expect(t, 409)
 
 	// Mail server down: nothing lost, retried later.
 	env.Mail.Fail = true
@@ -122,7 +122,7 @@ func TestMailingDedupesAndSendsOncePerAddress(t *testing.T) {
 	if env.Mail.Count() != 2 {
 		t.Fatal("sent twice")
 	}
-	got := env.Do("GET", "/api/v1/intern/sendungen/"+id, nil, &lead).Expect(t, 200).JSON(t)
+	got := env.Do("GET", "/api/v1/internal/mailings/"+id, nil, &lead).Expect(t, 200).JSON(t)
 	if got["status"] != "done" {
 		t.Fatalf("status %v", got["status"])
 	}
@@ -148,18 +148,18 @@ func TestConfirmationLimitPerAddress(t *testing.T) {
 func TestTextsAndRetention(t *testing.T) {
 	env := testutil.New(t, def(), now)
 	lead := env.Login("lead", "test-leitung")
-	env.Do("POST", "/api/v1/intern/texte", map[string]string{"schluessel": "datenschutz", "inhalt": "v1"}, &lead).Expect(t, 201)
-	v := env.Do("POST", "/api/v1/intern/texte", map[string]string{"schluessel": "datenschutz", "inhalt": "v2"}, &lead).Expect(t, 201).JSON(t)
+	env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": "datenschutz", "inhalt": "v1"}, &lead).Expect(t, 201)
+	v := env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": "datenschutz", "inhalt": "v2"}, &lead).Expect(t, 201).JSON(t)
 	if v["fassung"].(float64) != 2 {
 		t.Fatal(v)
 	}
-	env.Do("POST", "/api/v1/intern/texte", map[string]string{"schluessel": "frei", "inhalt": "x"}, &lead).Expect(t, 422)
+	env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": "frei", "inhalt": "x"}, &lead).Expect(t, 422)
 
-	env.Do("POST", "/api/v1/intern/betrieb/fristen/audit_log/freigeben", nil, &lead).Expect(t, 409)
-	env.Do("PUT", "/api/v1/intern/betrieb/fristen/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &lead).Expect(t, 204)
+	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &lead).Expect(t, 409)
+	env.Do("PUT", "/api/v1/internal/ops/retention/audit_log", map[string]any{"tage": 30, "beschlossen_am": "2027-02-01"}, &lead).Expect(t, 204)
 	env.Now = now.Add(40 * 24 * time.Hour)
 	lead = env.Login("lead", "test-leitung")
-	b := env.Do("GET", "/api/v1/intern/betrieb", nil, &lead).Expect(t, 200)
+	b := env.Do("GET", "/api/v1/internal/ops", nil, &lead).Expect(t, 200)
 	if !strings.Contains(string(b.Body), `"datenart":"audit_log"`) {
 		t.Fatal(string(b.Body))
 	}
@@ -169,7 +169,7 @@ func TestTextsAndRetention(t *testing.T) {
 	if n, _ := env.App.CountRecords("audit_log"); n == 0 {
 		t.Fatal("deleted before approval")
 	}
-	env.Do("POST", "/api/v1/intern/betrieb/fristen/audit_log/freigeben", nil, &lead).Expect(t, 204)
+	env.Do("POST", "/api/v1/internal/ops/retention/audit_log/release", nil, &lead).Expect(t, 204)
 	if err := env.S.Retention.Run(env.App); err != nil {
 		t.Fatal(err)
 	}

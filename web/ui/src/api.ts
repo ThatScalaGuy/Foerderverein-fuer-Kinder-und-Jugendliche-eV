@@ -26,7 +26,7 @@ let me: Me | null = null
 
 /** loadMe returns the signed-in person or null. */
 export async function loadMe(): Promise<Me | null> {
-  const res = await fetch('/api/v1/intern/ich', { credentials: 'same-origin' })
+  const res = await fetch('/api/v1/internal/me', { credentials: 'same-origin' })
   if (res.status === 401) return null
   if (!res.ok) throw await toError(res)
   me = (await res.json()) as Me
@@ -76,8 +76,8 @@ async function send<T>(method: string, path: string, body?: BodyInit, contentTyp
   } catch {
     throw new ApiError(0, 'stoerung', 'Keine Verbindung. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut.')
   }
-  if (res.status === 401 && path.startsWith('/intern')) {
-    location.href = '/anmelden?ziel=' + encodeURIComponent(location.pathname + location.search)
+  if (res.status === 401 && path.startsWith('/internal')) {
+    location.href = '/auth/login?ziel=' + encodeURIComponent(location.pathname + location.search)
   }
   if (!res.ok) throw await toError(res)
   const text = await res.text()
@@ -110,7 +110,7 @@ export function requestKey(): string {
 export async function signOut(): Promise<void> {
   let target = '/'
   try {
-    const res = await fetch('/abmelden', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': csrf }, body: '{}', credentials: 'same-origin' })
+    const res = await fetch('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': csrf }, body: '{}', credentials: 'same-origin' })
     if (res.ok) target = ((await res.json()) as { ziel?: string }).ziel || '/'
   } catch {
     // Offline: the session cookie stays, but the page still leaves the internal area.

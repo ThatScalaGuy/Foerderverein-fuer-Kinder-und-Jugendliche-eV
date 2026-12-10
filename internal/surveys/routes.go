@@ -206,7 +206,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		return x, nil
 	}
 
-	in.GET("/abfragen", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/surveys", editor, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("surveys", "", "-created", 0, 0)
 		if err != nil {
 			return err
@@ -220,7 +220,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/abfragen", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/surveys", editor, func(e *core.RequestEvent, p *access.Person) error {
 		var b surveyBody
 		if err := web.Read(e, &b); err != nil {
 			return err
@@ -248,7 +248,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		_ = audit.Log(s.App, p, "create", "surveys", x.Id)
 		return e.JSON(201, surveyJSON(x))
 	})
-	in.GET("/abfragen/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/surveys/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err
@@ -258,7 +258,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		m["link"] = s.Config.BaseURL + "/umfrage/" + x.GetString("slug")
 		return e.JSON(200, m)
 	})
-	in.PATCH("/abfragen/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/surveys/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err
@@ -286,7 +286,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		_ = audit.Log(s.App, p, "update", "surveys", x.Id)
 		return e.JSON(200, surveyJSON(x))
 	})
-	in.POST("/abfragen/{id}/status", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/surveys/{id}/status", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err
@@ -320,7 +320,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		_ = audit.Log(s.App, p, "status_"+x.GetString("status"), "surveys", x.Id)
 		return e.JSON(200, surveyJSON(x))
 	})
-	in.DELETE("/abfragen/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.DELETE("/surveys/{id}", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err
@@ -355,7 +355,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		}
 		return out, nil
 	}
-	in.GET("/abfragen/{id}/auswertung", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/surveys/{id}/evaluation", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err
@@ -373,7 +373,7 @@ func routes(s *app.Service, r *router.Router[*core.RequestEvent], in *auth.Inter
 		}
 		return e.JSON(200, map[string]any{"erstellt": s.Clock().UTC(), "titel": x.GetString("title"), "fassungen": versions})
 	})
-	in.GET("/abfragen/{id}/export.xlsx", editor, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/surveys/{id}/export.xlsx", editor, func(e *core.RequestEvent, p *access.Person) error {
 		x, err := find(e)
 		if err != nil {
 			return err

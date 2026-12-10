@@ -104,7 +104,7 @@ func (a *Auth) oidcProvider(ctx context.Context) (*oidc.Provider, error) {
 func (a *Auth) oauth(p *oidc.Provider) *oauth2.Config {
 	return &oauth2.Config{
 		ClientID: a.C.ClientID, ClientSecret: a.C.ClientSecret, Endpoint: p.Endpoint(),
-		RedirectURL: a.C.BaseURL + "/anmelden/rueckruf",
+		RedirectURL: a.C.BaseURL + "/auth/callback",
 		Scopes:      []string{oidc.ScopeOpenID, "profile", "email", "groups"},
 	}
 }
@@ -115,21 +115,21 @@ func notice(e *core.RequestEvent, status int, title, text string) error {
 		`</p><p><a href="/">Zur Startseite</a></p></main></html>`)
 }
 
-// safeTarget prevents open redirects: only paths below /intern are allowed.
+// safeTarget prevents open redirects: only paths below /internal are allowed.
 func safeTarget(t string) string {
-	if t == "/intern" || (strings.HasPrefix(t, "/intern/") && !strings.Contains(t, "//") && !strings.Contains(t, "\\")) {
+	if t == "/internal" || (strings.HasPrefix(t, "/internal/") && !strings.Contains(t, "//") && !strings.Contains(t, "\\")) {
 		return t
 	}
-	return "/intern/"
+	return "/internal/"
 }
 
 // Register binds the session middleware and the sign-in routes.
 func (a *Auth) Register(r *router.Router[*core.RequestEvent]) {
 	r.Bind(a.middleware())
-	r.GET("/anmelden", a.login)
-	r.GET("/anmelden/rueckruf", a.callback)
-	r.POST("/abmelden", a.logout)
-	r.GET("/api/v1/intern/ich", web.H(func(e *core.RequestEvent) error {
+	r.GET("/auth/login", a.login)
+	r.GET("/auth/callback", a.callback)
+	r.POST("/auth/logout", a.logout)
+	r.GET("/api/v1/internal/me", web.H(func(e *core.RequestEvent) error {
 		p := PersonOf(e)
 		if p == nil {
 			return web.Unauthenticated()
@@ -351,14 +351,14 @@ func (a *Auth) Cleanup(app core.App) error {
 // Handler of an internal route with the signed-in person.
 type Handler func(e *core.RequestEvent, p *access.Person) error
 
-// Internal registers routes below /api/v1/intern. Every route names its required roles.
+// Internal registers routes below /api/v1/internal. Every route names its required roles.
 type Internal struct {
 	g *router.RouterGroup[*core.RequestEvent]
 	a *Auth
 }
 
 func (a *Auth) Internal(r *router.Router[*core.RequestEvent]) *Internal {
-	return &Internal{g: r.Group("/api/v1/intern"), a: a}
+	return &Internal{g: r.Group("/api/v1/internal"), a: a}
 }
 
 func (i *Internal) route(method, path string, roles []string, h Handler) {

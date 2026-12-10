@@ -16,15 +16,15 @@ export class BtPeriods extends Page {
   list: Holiday[] = []
   form = { kennung: '', bezeichnung: '' }
   async load() {
-    this.list = await api.get<Holiday[]>('/intern/ferien/zeitraeume')
+    this.list = await api.get<Holiday[]>('/internal/holiday/periods')
   }
   view() {
     return html`<h1>Ferienbetreuung</h1>
       <fv-tabelle .columns=${[
-        { key: 'bezeichnung', label: 'Zeitraum', render: (p: Holiday) => html`<a href=${`/intern/ferien/${p.kennung}`}>${p.bezeichnung}</a>`, value: (p: Holiday) => p.bezeichnung },
+        { key: 'bezeichnung', label: 'Zeitraum', render: (p: Holiday) => html`<a href=${`/internal/holiday/${p.kennung}`}>${p.bezeichnung}</a>`, value: (p: Holiday) => p.bezeichnung },
         { key: 'tage', label: 'Tage', value: (p: Holiday) => p.tage.length ? `${weekdayDay(p.tage[0].datum)} bis ${weekdayDay(p.tage.at(-1)!.datum)}` : '' },
         { key: 'status', label: 'Status', value: (p: Holiday) => statusLabel[p.status] ?? p.status },
-        { key: 'x', label: '', sort: false, render: (p: Holiday) => html`<a href=${`/intern/ferien/${p.kennung}/belegung`}>Belegung</a> · <a href=${`/intern/ferien/${p.kennung}/buchungen`}>Buchungen</a>` },
+        { key: 'x', label: '', sort: false, render: (p: Holiday) => html`<a href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a> · <a href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a>` },
       ] as Column<Holiday>[]} .rows=${this.list}></fv-tabelle>
       ${isLead()
         ? html`<h2>Neuer Zeitraum</h2>
@@ -40,9 +40,9 @@ export class BtPeriods extends Page {
   private async create() {
     let slug = ''
     const ok = await this.act(async () => {
-      slug = (await api.post<Holiday>('/intern/ferien/zeitraeume', this.form)).kennung
+      slug = (await api.post<Holiday>('/internal/holiday/periods', this.form)).kennung
     }, '', false)
-    if (ok) navigate(`/intern/ferien/${slug}`)
+    if (ok) navigate(`/internal/holiday/${slug}`)
   }
 }
 
@@ -63,7 +63,7 @@ export class BtPeriod extends Page {
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
   async load() {
-    const p = (this.p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`))
+    const p = (this.p = await api.get<Holiday>(`/internal/holiday/periods/${this.slug}`))
     this.reminder = { zielgruppe: p.erinnerung.zielgruppe, tage_vorher: p.erinnerung.tage_vorher || 3 }
     if (isLead()) this.groups = await loadGroups()
     this.f = { bezeichnung: p.bezeichnung, von: localInput(p.anmeldung_von), bis: localInput(p.anmeldung_bis), hinweis: p.hinweis, zeiten: p.zeiten.join(', '), halte: String(p.haltezeit_stunden) }
@@ -83,15 +83,15 @@ export class BtPeriod extends Page {
     const inp = (k: string) => (e: Event) => (this.f[k] = val(e))
     return html`<h1>${p.bezeichnung}</h1>
       <p>Status: <strong>${statusLabel[p.status]}</strong> · Anmeldung: ${windowText(p)} · <a href=${`/ferien/${p.kennung}`}>öffentliches Formular</a></p>
-      ${statusButtons(p.status, (to) => this.act(() => api.post(`/intern/ferien/zeitraeume/${p.id}/status`, { status: to }), 'Status geändert.'))}
+      ${statusButtons(p.status, (to) => this.act(() => api.post(`/internal/holiday/periods/${p.id}/status`, { status: to }), 'Status geändert.'))}
       <p class="buttons no-print">
-        <a class="button" href=${`/intern/ferien/${p.kennung}/belegung`}>Belegung</a>
-        <a class="button" href=${`/intern/ferien/${p.kennung}/buchungen`}>Buchungen</a>
-        ${p.status !== 'archiviert' ? html`<a class="button" href=${`/intern/ferien/${p.kennung}/buchungen/neu`}>Buchung erfassen</a>` : nothing}
+        <a class="button" href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a>
+        <a class="button" href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a>
+        ${p.status !== 'archiviert' ? html`<a class="button" href=${`/internal/holiday/${p.kennung}/bookings/new`}>Buchung erfassen</a>` : nothing}
       </p>
       ${lead
         ? html`<h2>Einstellungen</h2>
-          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ferien/zeitraeume/${p.id}`, {
+          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/periods/${p.id}`, {
             bezeichnung: this.f.bezeichnung, hinweis: this.f.hinweis, anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis),
             zeiten: this.times(this.f.zeiten), warteliste: this.waitlist, erinnerung: this.reminder,
             bestaetigung_per_link: this.byLink, haltezeit_stunden: Number(this.f.halte) }), 'Gespeichert.') }}>
@@ -111,7 +111,7 @@ export class BtPeriod extends Page {
           </form>
           <h2>Tage und Kapazität</h2>
           <p class="hint">Eine Kapazität unter der aktuellen Belegung wird abgelehnt. Tage mit Buchungen lassen sich nicht entfernen.</p>
-          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.put(`/intern/ferien/zeitraeume/${p.id}/tage`,
+          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.put(`/internal/holiday/periods/${p.id}/days`,
             this.specs.map((s) => ({ datum: s.datum, kapazitaet: Number(s.kapazitaet), zeiten: s.zeiten ? this.times(s.zeiten) : undefined }))), 'Tage gespeichert.') }}>
             <div class="table-frame"><table><thead><tr><th>Datum</th><th>Plätze</th><th>Abweichende Zeiten</th><th>Belegt</th><th></th></tr></thead><tbody>
               ${this.specs.map((s, i) => {
@@ -135,18 +135,18 @@ export class BtOccupancy extends Page {
   declare slug: string
   data: { erstellt: string; tage: DayInfo[] } | null = null
   async load() {
-    this.data = await api.get(`/intern/ferien/zeitraeume/${this.slug}/belegung`)
+    this.data = await api.get(`/internal/holiday/periods/${this.slug}/occupancy`)
   }
   view() {
     const d = this.data!
     return html`<h1>Belegung</h1>
-      <p class="no-print"><a href=${`/intern/ferien/${this.slug}`}>Zeitraum</a> · <a href=${`/intern/ferien/${this.slug}/buchungen`}>Buchungen</a></p>
+      <p class="no-print"><a href=${`/internal/holiday/${this.slug}`}>Zeitraum</a> · <a href=${`/internal/holiday/${this.slug}/bookings`}>Buchungen</a></p>
       ${stamp(d.erstellt)}
       <div class="table-frame"><table>
         <thead><tr><th>Tag</th><th>Plätze</th><th>gebucht</th><th>frei</th><th>Warteliste</th><th class="no-print"></th></tr></thead>
         <tbody>${d.tage.map((t) => html`<tr class=${t.frei <= 0 ? 'full' : ''}>
           <td>${weekdayDay(t.datum)}</td><td>${t.kapazitaet}</td><td>${t.gebucht ?? 0}</td><td>${t.frei}</td><td>${t.warteliste ?? 0}</td>
-          <td class="no-print"><a href=${`/intern/ferien/${this.slug}/tag/${t.datum}`}>Tagesliste</a></td></tr>`)}</tbody>
+          <td class="no-print"><a href=${`/internal/holiday/${this.slug}/day/${t.datum}`}>Tagesliste</a></td></tr>`)}</tbody>
       </table></div>
       <p class="buttons no-print"><button type="button" @click=${() => window.print()}>Drucken</button></p>`
   }
@@ -184,8 +184,8 @@ export class BtBookings extends Page {
   marked = new Set<string>()
   async load() {
     ;[this.p, this.rows] = await Promise.all([
-      api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`),
-      api.get<BookingRow[]>(`/intern/ferien/zeitraeume/${this.slug}/buchungen${query(this.filter)}`),
+      api.get<Holiday>(`/internal/holiday/periods/${this.slug}`),
+      api.get<BookingRow[]>(`/internal/holiday/periods/${this.slug}/bookings${query(this.filter)}`),
     ])
   }
   hasData() {
@@ -200,7 +200,7 @@ export class BtBookings extends Page {
     const cols: Column<BookingRow>[] = [
       ...(isLead() ? [{ key: 'm', label: '', sort: false, render: (b: BookingRow) => html`<input type="checkbox" aria-label="markieren" .checked=${this.marked.has(b.id)}
           @change=${(e: Event) => { (e.target as HTMLInputElement).checked ? this.marked.add(b.id) : this.marked.delete(b.id); this.requestUpdate() }} />` }] : []),
-      { key: 'buchungsnummer', label: 'Nummer', render: (b) => html`<a href=${`/intern/ferien/${this.slug}/buchungen/${b.id}`}>${b.buchungsnummer}</a>`, value: (b) => b.buchungsnummer },
+      { key: 'buchungsnummer', label: 'Nummer', render: (b) => html`<a href=${`/internal/holiday/${this.slug}/bookings/${b.id}`}>${b.buchungsnummer}</a>`, value: (b) => b.buchungsnummer },
       { key: 'nachname', label: 'Kind', value: (b) => `${b.nachname}, ${b.vorname}`, render: (b) => html`${b.nachname}, ${b.vorname}${b.moegliche_doppelbuchung ? html` <strong class="full" title="gleiches Kind mehrfach gebucht">mögliche Doppelbuchung</strong>` : nothing}${b.unbestaetigt ? html` <em>noch nicht bestätigt</em>` : nothing}` },
       { key: 'klasse', label: 'Klasse' },
       { key: 'plaetze', label: 'Tage', value: (b) => b.plaetze.map((x) => `${weekdayDay(x.datum)} ${x.ende}${x.status !== 'belegt' ? ` (${placeStatus[x.status]})` : ''}`).join(', ') },
@@ -209,7 +209,7 @@ export class BtBookings extends Page {
       { key: 'eingang', label: 'Eingang', value: (b) => instant(b.eingang) },
     ]
     return html`<h1>Buchungen ${p.bezeichnung}</h1>
-      <p class="no-print"><a href=${`/intern/ferien/${this.slug}`}>Zeitraum</a> · <a href=${`/intern/ferien/${this.slug}/belegung`}>Belegung</a> · <a href=${`/intern/ferien/${this.slug}/buchungen/neu`}>Buchung erfassen</a></p>
+      <p class="no-print"><a href=${`/internal/holiday/${this.slug}`}>Zeitraum</a> · <a href=${`/internal/holiday/${this.slug}/occupancy`}>Belegung</a> · <a href=${`/internal/holiday/${this.slug}/bookings/new`}>Buchung erfassen</a></p>
       <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
         <fv-feld label="Kind" type="search" .value=${this.filter.kind} @change=${set('kind')}></fv-feld>
         <fv-auswahl label="Tag" .value=${this.filter.tag} .options=${[{ value: '', label: 'alle' }, ...p.tage.map((d) => ({ value: d.id, label: weekdayDay(d.datum) }))]} @change=${set('tag')}></fv-auswahl>
@@ -220,10 +220,10 @@ export class BtBookings extends Page {
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
         ${isLead()
-          ? html`<a class="button" download href=${`/api/v1/intern/ferien/export/buchungen.xlsx${query({ zeitraum: this.slug, ...this.filter })}`}>Export (.xlsx)</a>
+          ? html`<a class="button" download href=${`/api/v1/internal/holiday/export/bookings.xlsx${query({ zeitraum: this.slug, ...this.filter })}`}>Export (.xlsx)</a>
               <button type="button" class="danger" ?disabled=${this.marked.size === 0 || this.busy}
                 @click=${() => confirm(`${this.marked.size} Buchungen vollständig stornieren?`) && this.act(async () => {
-                  await api.post('/intern/ferien/sammelstorno', { buchungen: [...this.marked] })
+                  await api.post('/internal/holiday/bulk-cancel', { buchungen: [...this.marked] })
                   this.marked.clear()
                 }, 'Markierte Buchungen storniert.')}>Markierte stornieren</button>`
           : nothing}
@@ -248,7 +248,7 @@ export class BtBooking extends Page {
   edit: Entry | null = null
   move = { von: '', nach: '', ende: '' }
   async load() {
-    this.b = await api.get<BookingDetail>(`/intern/ferien/buchungen/${this.bid}`)
+    this.b = await api.get<BookingDetail>(`/internal/holiday/bookings/${this.bid}`)
   }
   hasData() {
     return !!this.b
@@ -259,21 +259,21 @@ export class BtBooking extends Page {
     const writable = p.status !== 'archiviert'
     const booked = b.plaetze.filter((x) => x.status === 'belegt')
     return html`<h1>Buchung ${b.buchungsnummer}</h1>
-      <p><a href=${`/intern/ferien/${this.slug}/buchungen`}>Alle Buchungen</a> · ${p.bezeichnung} · Eingang ${instant(b.eingang)} (${b.quelle === 'team' ? 'Team' : 'Formular'})</p>
+      <p><a href=${`/internal/holiday/${this.slug}/bookings`}>Alle Buchungen</a> · ${p.bezeichnung} · Eingang ${instant(b.eingang)} (${b.quelle === 'team' ? 'Team' : 'Formular'})</p>
       ${entrySummary(b)}
       <h2>Tage</h2>
       <div class="table-frame"><table><thead><tr><th>Tag</th><th>Ende</th><th>Status</th><th class="no-print"></th></tr></thead><tbody>
         ${b.plaetze.map((x) => html`<tr><td>${weekdayDay(x.datum)}</td><td>${x.ende}</td><td>${placeStatus[x.status] ?? x.status}</td><td class="no-print">
           ${writable && x.status !== 'storniert'
-            ? html`<button type="button" @click=${() => confirm(`${weekdayDay(x.datum)} stornieren?`) && this.act(() => api.post(`/intern/ferien/buchungen/${b.id}/storno`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
+            ? html`<button type="button" @click=${() => confirm(`${weekdayDay(x.datum)} stornieren?`) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
             : nothing}
           ${writable && x.status === 'warteliste'
-            ? html`<button type="button" @click=${() => this.act(() => api.post(`/intern/ferien/plaetze/${x.id}/nachruecken`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken</button>`
+            ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken</button>`
             : nothing}</td></tr>`)}
       </tbody></table></div>
       ${writable && booked.length
         ? html`<details class="no-print"><summary>Umbuchen</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/ferien/buchungen/${b.id}/umbuchen`, this.move), 'Umgebucht. Die Familie erhält eine Mail.') }}>
+            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/holiday/bookings/${b.id}/move`, this.move), 'Umgebucht. Die Familie erhält eine Mail.') }}>
               <fv-auswahl label="Von Tag" .value=${this.move.von} .options=${[{ value: '', label: 'Bitte wählen' }, ...booked.map((x) => ({ value: x.tag, label: weekdayDay(x.datum) }))]} @change=${(e: Event) => (this.move.von = val(e))}></fv-auswahl>
               <fv-auswahl label="Nach Tag" .value=${this.move.nach} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
               <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
@@ -284,7 +284,7 @@ export class BtBooking extends Page {
         ? html`<details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = structuredClone({ kind: b.kind, kontakte: b.kontakte, bemerkung: b.bemerkung }); this.requestUpdate() } }}>
             <summary>Angaben korrigieren</summary>
             ${this.edit
-              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/ferien/buchungen/${b.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
+              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/bookings/${b.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
                   <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
                   <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
                   <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
@@ -304,7 +304,7 @@ export class BtBookingEntry extends Page {
   waitlist = false
   key = crypto.randomUUID()
   async load() {
-    this.p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`)
+    this.p = await api.get<Holiday>(`/internal/holiday/periods/${this.slug}`)
   }
   hasData() {
     return !!this.p
@@ -326,11 +326,11 @@ export class BtBookingEntry extends Page {
   private async save() {
     let id = ''
     const ok = await this.act(async () => {
-      id = (await api.post<{ id: string }>(`/intern/ferien/zeitraeume/${this.p!.id}/buchungen`, {
+      id = (await api.post<{ id: string }>(`/internal/holiday/periods/${this.p!.id}/bookings`, {
         vorgang: this.key, ...entryBody(this.entry), tage: [...this.choice].map(([tag, ende]) => ({ tag, ende })), warteliste: this.waitlist || undefined, datenschutz_fassung: 0,
       })).id
     }, '', false)
-    if (ok) navigate(`/intern/ferien/${this.slug}/buchungen/${id}`)
+    if (ok) navigate(`/internal/holiday/${this.slug}/bookings/${id}`)
     else if (this.actionError?.code === 'ausgebucht') {
       this.key = crypto.randomUUID()
       await this.reload()
@@ -359,11 +359,11 @@ export class BtHolidayDay extends Page {
   day = ''
   d: { datum: string; zeitraum: string; kapazitaet: number; gebucht: number; frei: number; erstellt: string; teilnehmer: HolidayParticipant[] } | null = null
   async load() {
-    const p = await api.get<Holiday>(`/intern/ferien/zeitraeume/${this.slug}`)
+    const p = await api.get<Holiday>(`/internal/holiday/periods/${this.slug}`)
     const t = p.tage.find((x) => x.datum === this.date)
     if (!t) throw new ApiError(404, 'nicht_gefunden', 'An diesem Datum hat der Zeitraum keinen Betreuungstag.')
     this.day = t.id
-    this.d = await api.get(`/intern/ferien/tagesliste${query({ tag: this.day })}`)
+    this.d = await api.get(`/internal/holiday/day-list${query({ tag: this.day })}`)
   }
   view() {
     const d = this.d!
@@ -371,7 +371,7 @@ export class BtHolidayDay extends Page {
     const waiting = d.teilnehmer.filter((p) => p.status === 'warteliste')
     let lastEnd = ''
     return html`<h1>${d.zeitraum}: ${weekdayDay(d.datum)}</h1>
-      <p class="no-print"><a href=${`/intern/ferien/${this.slug}/belegung`}>Belegung</a></p>
+      <p class="no-print"><a href=${`/internal/holiday/${this.slug}/occupancy`}>Belegung</a></p>
       ${stamp(d.erstellt)}
       <p><strong>${d.gebucht} von ${d.kapazitaet} Plätzen belegt</strong>, ${d.frei} frei</p>
       <div class="table-frame"><table>
@@ -385,7 +385,7 @@ export class BtHolidayDay extends Page {
       ${waiting.length ? html`<h2>Warteliste</h2><ol>${waiting.map((p) => html`<li>${p.nachname}, ${p.vorname} (${p.buchungsnummer})</li>`)}</ol>` : nothing}
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/intern/ferien/export/tagesliste.xlsx${query({ tag: this.day })}`}>Export (.xlsx)</a>
+        <a class="button" download href=${`/api/v1/internal/holiday/export/day-list.xlsx${query({ tag: this.day })}`}>Export (.xlsx)</a>
       </p>`
   }
 }

@@ -44,28 +44,28 @@ func setup(t *testing.T) *fixture {
 // admit submits and admits an application and returns the member id.
 func (f *fixture) admit(t *testing.T, k, last, email, joined string) string {
 	f.env.Do("POST", "/api/v1/antraege", application(k, last, email), nil).Expect(t, 202)
-	list := f.env.Do("GET", "/api/v1/intern/antraege?status=eingegangen", nil, &f.board).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/applications?status=eingegangen", nil, &f.board).Expect(t, 200).List(t)
 	var id string
 	for _, a := range list {
 		if a["nachname"] == last {
 			id = a["id"].(string)
 		}
 	}
-	f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/aufnehmen", map[string]string{"eintritt_am": joined}, &f.board).Expect(t, 200)
-	a := f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.board).Expect(t, 200).JSON(t)
+	f.env.Do("POST", "/api/v1/internal/applications/"+id+"/admit", map[string]string{"eintritt_am": joined}, &f.board).Expect(t, 200)
+	a := f.env.Do("GET", "/api/v1/internal/applications/"+id, nil, &f.board).Expect(t, 200).JSON(t)
 	return a["mitglied"].(string)
 }
 
 // admitted admits the received application with the given last name.
 func (f *fixture) admitted(t *testing.T, last string) string {
 	var id string
-	for _, a := range f.env.Do("GET", "/api/v1/intern/antraege?status=eingegangen", nil, &f.board).Expect(t, 200).List(t) {
+	for _, a := range f.env.Do("GET", "/api/v1/internal/applications?status=eingegangen", nil, &f.board).Expect(t, 200).List(t) {
 		if a["nachname"] == last {
 			id = a["id"].(string)
 		}
 	}
-	f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/aufnehmen", map[string]string{"eintritt_am": "2027-01-01"}, &f.board).Expect(t, 200)
-	return f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.board).Expect(t, 200).JSON(t)["mitglied"].(string)
+	f.env.Do("POST", "/api/v1/internal/applications/"+id+"/admit", map[string]string{"eintritt_am": "2027-01-01"}, &f.board).Expect(t, 200)
+	return f.env.Do("GET", "/api/v1/internal/applications/"+id, nil, &f.board).Expect(t, 200).JSON(t)["mitglied"].(string)
 }
 
 func TestApplicationToMember(t *testing.T) {
@@ -73,52 +73,52 @@ func TestApplicationToMember(t *testing.T) {
 	f.env.Do("POST", "/api/v1/antraege", application(key(1), "Muster", "erika@example.org"), nil).Expect(t, 202)
 	// Same request again: same answer, no second application.
 	f.env.Do("POST", "/api/v1/antraege", application(key(1), "Muster", "erika@example.org"), nil).Expect(t, 202)
-	list := f.env.Do("GET", "/api/v1/intern/antraege", nil, &f.board).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/applications", nil, &f.board).Expect(t, 200).List(t)
 	if len(list) != 1 {
 		t.Fatalf("applications %d", len(list))
 	}
 	// Not in the active list before admission.
-	if r := f.env.Do("GET", "/api/v1/intern/mitglieder", nil, &f.board).Expect(t, 200).JSON(t); r["gesamt"].(float64) != 0 {
+	if r := f.env.Do("GET", "/api/v1/internal/members", nil, &f.board).Expect(t, 200).JSON(t); r["gesamt"].(float64) != 0 {
 		t.Fatal(r)
 	}
 	id := list[0]["id"].(string)
-	detail := f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.board).Expect(t, 200).JSON(t)
+	detail := f.env.Do("GET", "/api/v1/internal/applications/"+id, nil, &f.board).Expect(t, 200).JSON(t)
 	if _, ok := detail["iban_ende"]; ok {
 		t.Fatal("board without mandate role sees bank data")
 	}
-	r := f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/aufnehmen", map[string]string{"eintritt_am": "2027-04-01"}, &f.board).Expect(t, 200).JSON(t)
+	r := f.env.Do("POST", "/api/v1/internal/applications/"+id+"/admit", map[string]string{"eintritt_am": "2027-04-01"}, &f.board).Expect(t, 200).JSON(t)
 	if r["mitgliedsnummer"].(float64) != 1 {
 		t.Fatal(r)
 	}
-	f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/aufnehmen", map[string]string{"eintritt_am": "2027-04-01"}, &f.board).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/applications/"+id+"/admit", map[string]string{"eintritt_am": "2027-04-01"}, &f.board).Expect(t, 409)
 
-	members := f.env.Do("GET", "/api/v1/intern/mitglieder", nil, &f.board).Expect(t, 200).JSON(t)
+	members := f.env.Do("GET", "/api/v1/internal/members", nil, &f.board).Expect(t, 200).JSON(t)
 	rows := members["eintraege"].([]any)
 	if len(rows) != 1 {
 		t.Fatal(members)
 	}
 	mid := rows[0].(map[string]any)["id"].(string)
-	file := f.env.Do("GET", "/api/v1/intern/mitglieder/"+mid, nil, &f.board).Expect(t, 200)
+	file := f.env.Do("GET", "/api/v1/internal/members/"+mid, nil, &f.board).Expect(t, 200)
 	if strings.Contains(string(file.Body), "3000") || strings.Contains(string(file.Body), "kontoinhaber") {
 		t.Fatal("bank data in file without mandate role")
 	}
 	if len(file.JSON(t)["angehoerige"].([]any)) != 2 {
 		t.Fatal("relatives missing")
 	}
-	f.env.Do("GET", "/api/v1/intern/mitglieder/"+mid+"/mandat", nil, &f.board).Expect(t, 403)
-	md := f.env.Do("GET", "/api/v1/intern/mitglieder/"+mid+"/mandat", nil, &f.mandate).Expect(t, 200).JSON(t)
+	f.env.Do("GET", "/api/v1/internal/members/"+mid+"/mandate", nil, &f.board).Expect(t, 403)
+	md := f.env.Do("GET", "/api/v1/internal/members/"+mid+"/mandate", nil, &f.mandate).Expect(t, 200).JSON(t)
 	if md["iban"] != iban || md["mandatsreferenz"] != "FV-000001-1" {
 		t.Fatal(md)
 	}
 	if n, _ := f.env.App.CountRecords("audit_log"); n == 0 {
 		t.Fatal("no audit")
 	}
-	f.env.Do("GET", "/api/v1/intern/export/mitglieder.xlsx?bank=1", nil, &f.board).Expect(t, 403)
-	f.env.Do("GET", "/api/v1/intern/export/mitglieder.xlsx?bank=1", nil, &f.mandate).Expect(t, 200)
-	f.env.Do("GET", "/api/v1/intern/export/mitglieder.xlsx", nil, &f.board).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/export/members.xlsx?bank=1", nil, &f.board).Expect(t, 403)
+	f.env.Do("GET", "/api/v1/internal/export/members.xlsx?bank=1", nil, &f.mandate).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/export/members.xlsx", nil, &f.board).Expect(t, 200)
 
 	// Bank data are gone from the application and never in a mail.
-	a := f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.mandate).Expect(t, 200).JSON(t)
+	a := f.env.Do("GET", "/api/v1/internal/applications/"+id, nil, &f.mandate).Expect(t, 200).JSON(t)
 	if a["bankdaten_vorhanden"] != false || a["iban_ende"] != "" {
 		t.Fatal(a)
 	}
@@ -158,14 +158,14 @@ func TestRejectClearsBankAndDuplicates(t *testing.T) {
 	f := setup(t)
 	f.admit(t, key(1), "Muster", "erika@example.org", "2027-04-01")
 	f.env.Do("POST", "/api/v1/antraege", application(key(2), "Muster", "andere@example.org"), nil).Expect(t, 202)
-	list := f.env.Do("GET", "/api/v1/intern/antraege?status=eingegangen", nil, &f.board).Expect(t, 200).List(t)
+	list := f.env.Do("GET", "/api/v1/internal/applications?status=eingegangen", nil, &f.board).Expect(t, 200).List(t)
 	id := list[0]["id"].(string)
-	d := f.env.Do("GET", "/api/v1/intern/antraege/"+id, nil, &f.board).Expect(t, 200).JSON(t)
+	d := f.env.Do("GET", "/api/v1/internal/applications/"+id, nil, &f.board).Expect(t, 200).JSON(t)
 	dups := d["moegliche_dubletten"].([]any)
 	if len(dups) != 1 || dups[0].(map[string]any)["grund"] != "name_plz" {
 		t.Fatal(dups)
 	}
-	f.env.Do("POST", "/api/v1/intern/antraege/"+id+"/ablehnen", map[string]string{"notiz": "Dublette"}, &f.board).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/applications/"+id+"/reject", map[string]string{"notiz": "Dublette"}, &f.board).Expect(t, 204)
 	rec, _ := f.env.App.FindRecordById("applications", id)
 	if rec.GetString("iban_cipher") != "" || rec.GetString("status") != "rejected" {
 		t.Fatal("bank data kept")
@@ -188,9 +188,9 @@ func TestCancellationExitAndDistribution(t *testing.T) {
 	f.admit(t, key(2), "Bleibt", "bleibt@example.org", "2027-01-01")
 
 	f.env.Do("POST", "/api/v1/kuendigungen", cancellation(key(3), "Erika", "Muster", "0001"), nil).Expect(t, 202)
-	cs := f.env.Do("GET", "/api/v1/intern/kuendigungen", nil, &f.board).Expect(t, 200).List(t)
+	cs := f.env.Do("GET", "/api/v1/internal/cancellations", nil, &f.board).Expect(t, 200).List(t)
 	cid := cs[0]["id"].(string)
-	c := f.env.Do("GET", "/api/v1/intern/kuendigungen/"+cid, nil, &f.board).Expect(t, 200).JSON(t)
+	c := f.env.Do("GET", "/api/v1/internal/cancellations/"+cid, nil, &f.board).Expect(t, 200).JSON(t)
 	if sug := c["vorschlaege"].([]any); len(sug) == 0 || sug[0].(map[string]any)["id"] != mid {
 		t.Fatal(c)
 	}
@@ -202,12 +202,12 @@ func TestCancellationExitAndDistribution(t *testing.T) {
 	if m.GetString("status") != "active" {
 		t.Fatal("ended by input")
 	}
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/bestaetigen", map[string]string{"wirksam_zum": "2027-03-31"}, &f.board).Expect(t, 409)
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/zuordnen", map[string]string{"mitglied": mid}, &f.board).Expect(t, 204)
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/bestaetigen", map[string]string{"wirksam_zum": "2027-03-31"}, &f.board).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/confirm", map[string]string{"wirksam_zum": "2027-03-31"}, &f.board).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/assign", map[string]string{"mitglied": mid}, &f.board).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/confirm", map[string]string{"wirksam_zum": "2027-03-31"}, &f.board).Expect(t, 204)
 
 	count := func() float64 {
-		r := f.env.Do("GET", "/api/v1/intern/sendungen/empfaenger?zielgruppe=mitglieder", nil, &f.board).Expect(t, 200).JSON(t)
+		r := f.env.Do("GET", "/api/v1/internal/mailings/recipients?zielgruppe=mitglieder", nil, &f.board).Expect(t, 200).JSON(t)
 		return r["anzahl"].(float64)
 	}
 	// Two members plus one relative each.
@@ -231,7 +231,7 @@ func TestCancellationExitAndDistribution(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	former := f.env.Do("GET", "/api/v1/intern/ehemalige", nil, &f.board).Expect(t, 200).JSON(t)
+	former := f.env.Do("GET", "/api/v1/internal/former", nil, &f.board).Expect(t, 200).JSON(t)
 	if former["gesamt"].(float64) != 1 {
 		t.Fatal(former)
 	}
@@ -250,11 +250,11 @@ func TestCancellationExitAndDistribution(t *testing.T) {
 func TestRevokeBeforeExit(t *testing.T) {
 	f := setup(t)
 	mid := f.admit(t, key(1), "Muster", "erika@example.org", "2027-01-01")
-	cid := f.env.Do("POST", "/api/v1/intern/kuendigungen", map[string]string{"vorname": "Erika", "nachname": "Muster"}, &f.board).Expect(t, 201).JSON(t)["id"].(string)
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/zuordnen", map[string]string{"mitglied": mid}, &f.board).Expect(t, 204)
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/bestaetigen", map[string]string{"wirksam_zum": "2027-02-01"}, &f.board).Expect(t, 422)
-	f.env.Do("POST", "/api/v1/intern/kuendigungen/"+cid+"/bestaetigen", map[string]string{"wirksam_zum": "2027-06-30"}, &f.board).Expect(t, 204)
-	f.env.Do("POST", "/api/v1/intern/mitglieder/"+mid+"/kuendigung-zuruecknehmen", nil, &f.board).Expect(t, 204)
+	cid := f.env.Do("POST", "/api/v1/internal/cancellations", map[string]string{"vorname": "Erika", "nachname": "Muster"}, &f.board).Expect(t, 201).JSON(t)["id"].(string)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/assign", map[string]string{"mitglied": mid}, &f.board).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/confirm", map[string]string{"wirksam_zum": "2027-02-01"}, &f.board).Expect(t, 422)
+	f.env.Do("POST", "/api/v1/internal/cancellations/"+cid+"/confirm", map[string]string{"wirksam_zum": "2027-06-30"}, &f.board).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/members/"+mid+"/withdraw-cancellation", nil, &f.board).Expect(t, 204)
 	m, _ := f.env.App.FindRecordById("members", mid)
 	if m.GetString("status") != "active" || m.GetString("exit_on") != "" {
 		t.Fatal("not revoked")
@@ -269,8 +269,8 @@ func TestMandateRoleOnly(t *testing.T) {
 	f := setup(t)
 	mid := f.admit(t, key(1), "Muster", "erika@example.org", "2027-01-01")
 	body := map[string]any{"kontoinhaber": "Neu", "iban": "GB82WEST12345698765432"}
-	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.board).Expect(t, 403)
-	r := f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.mandate).Expect(t, 200).JSON(t)
+	f.env.Do("PUT", "/api/v1/internal/members/"+mid+"/mandate", body, &f.board).Expect(t, 403)
+	r := f.env.Do("PUT", "/api/v1/internal/members/"+mid+"/mandate", body, &f.mandate).Expect(t, 200).JSON(t)
 	if r["mandatsreferenz"] != "FV-000001-2" {
 		t.Fatal(r)
 	}
@@ -280,10 +280,10 @@ func TestMandateRoleOnly(t *testing.T) {
 	// Paper application with bank data needs the mandate role.
 	paper := map[string]any{"vorname": "P", "nachname": "Papier", "strasse": "S", "plz": "1", "ort": "O", "email": "p@example.org",
 		"eintritt_am": "2027-01-01", "bank": map[string]string{"kontoinhaber": "P", "iban": iban}}
-	f.env.Do("POST", "/api/v1/intern/mitglieder", paper, &f.board).Expect(t, 403)
-	f.env.Do("POST", "/api/v1/intern/mitglieder", paper, &f.mandate).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/members", paper, &f.board).Expect(t, 403)
+	f.env.Do("POST", "/api/v1/internal/members", paper, &f.mandate).Expect(t, 201)
 	delete(paper, "bank")
-	f.env.Do("POST", "/api/v1/intern/mitglieder", paper, &f.board).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/members", paper, &f.board).Expect(t, 201)
 }
 
 func TestImport(t *testing.T) {
@@ -326,7 +326,7 @@ func TestImport(t *testing.T) {
 // Mandate evidence: only published text versions are stored; a resend may not change the IBAN.
 func TestTextVersionsAndResend(t *testing.T) {
 	f := setup(t)
-	f.env.Do("POST", "/api/v1/intern/texte", map[string]string{"schluessel": membership.TextMandate, "inhalt": "Mandat v1"}, &f.board).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/texts", map[string]string{"schluessel": membership.TextMandate, "inhalt": "Mandat v1"}, &f.board).Expect(t, 201)
 	a := application(key(1), "Muster", "erika@example.org")
 	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 422)
 	a["mandat_fassung"] = 1
@@ -338,7 +338,7 @@ func TestTextVersionsAndResend(t *testing.T) {
 	// After the decision the IBAN is gone; a late resend still gets the old answer.
 	a["iban"] = "DE89 3704 0044 0532 0130 00"
 	f.env.Do("POST", "/api/v1/antraege", a, nil).Expect(t, 202)
-	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", map[string]any{"kontoinhaber": "Neu", "iban": iban, "mandat_fassung": 0}, &f.mandate).Expect(t, 422)
+	f.env.Do("PUT", "/api/v1/internal/members/"+mid+"/mandate", map[string]any{"kontoinhaber": "Neu", "iban": iban, "mandat_fassung": 0}, &f.mandate).Expect(t, 422)
 }
 
 // A deleted mandate must not free its reference for the next one.
@@ -346,7 +346,7 @@ func TestMandateReferenceNeverReused(t *testing.T) {
 	f := setup(t)
 	mid := f.admit(t, key(1), "Muster", "erika@example.org", "2027-01-01")
 	body := map[string]any{"kontoinhaber": "Neu", "iban": "GB82WEST12345698765432"}
-	f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.mandate).Expect(t, 200)
+	f.env.Do("PUT", "/api/v1/internal/members/"+mid+"/mandate", body, &f.mandate).Expect(t, 200)
 	old, err := f.env.App.FindFirstRecordByData("mandates", "reference", "FV-000001-1")
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +354,7 @@ func TestMandateReferenceNeverReused(t *testing.T) {
 	if err := f.env.App.Delete(old); err != nil {
 		t.Fatal(err)
 	}
-	r := f.env.Do("PUT", "/api/v1/intern/mitglieder/"+mid+"/mandat", body, &f.mandate).Expect(t, 200).JSON(t)
+	r := f.env.Do("PUT", "/api/v1/internal/members/"+mid+"/mandate", body, &f.mandate).Expect(t, 200).JSON(t)
 	if r["mandatsreferenz"] != "FV-000001-3" {
 		t.Fatal(r)
 	}
@@ -365,9 +365,9 @@ func TestMembersSortGerman(t *testing.T) {
 	f := setup(t)
 	for _, n := range []string{"Zimmer", "von Bach", "Özdemir", "Adam"} {
 		p := map[string]any{"vorname": "X", "nachname": n, "strasse": "S", "plz": "1", "ort": "O", "email": "x@example.org", "eintritt_am": "2027-01-01"}
-		f.env.Do("POST", "/api/v1/intern/mitglieder", p, &f.board).Expect(t, 201)
+		f.env.Do("POST", "/api/v1/internal/members", p, &f.board).Expect(t, 201)
 	}
-	r := f.env.Do("GET", "/api/v1/intern/mitglieder?sortierung=nachname", nil, &f.board).Expect(t, 200).JSON(t)
+	r := f.env.Do("GET", "/api/v1/internal/members?sortierung=nachname", nil, &f.board).Expect(t, 200).JSON(t)
 	var got []string
 	for _, m := range r["eintraege"].([]any) {
 		got = append(got, m.(map[string]any)["nachname"].(string))

@@ -54,9 +54,9 @@ export class FvOperations extends Page {
 
   async load() {
     ;[this.data, this.failed, this.log] = await Promise.all([
-      api.get<Ops>('/intern/betrieb'),
-      api.get<Failed[]>('/intern/post/fehler'),
-      api.get<Entry[]>(`/intern/betrieb/protokoll?seite=${this.logPage}`),
+      api.get<Ops>('/internal/ops'),
+      api.get<Failed[]>('/internal/outbox/failed'),
+      api.get<Entry[]>(`/internal/ops/log?seite=${this.logPage}`),
     ])
   }
   hasData() {
@@ -71,7 +71,7 @@ export class FvOperations extends Page {
   private async saveRetention() {
     const r = this.edit!
     const ok = await this.act(
-      () => api.put(`/intern/betrieb/fristen/${r.datenart}`, { tage: Number(this.form.tage), beschlossen_am: this.form.beschlossen_am, beschreibung: this.form.beschreibung }),
+      () => api.put(`/internal/ops/retention/${r.datenart}`, { tage: Number(this.form.tage), beschlossen_am: this.form.beschlossen_am, beschreibung: this.form.beschreibung }),
       'Frist gespeichert.',
     )
     if (ok) this.querySelector<FvDialog>('#frist')?.close()
@@ -88,7 +88,7 @@ export class FvOperations extends Page {
         key: 'aktion', label: '', sort: false,
         render: (r) => html`<button type="button" @click=${() => this.openEdit(r)}>Frist ändern</button>
           ${!r.freigegeben && r.tage != null
-            ? html`<button type="button" @click=${() => this.act(() => api.post(`/intern/betrieb/fristen/${r.datenart}/freigeben`), 'Löschlauf freigegeben.')}>Löschlauf freigeben</button>`
+            ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/ops/retention/${r.datenart}/release`), 'Löschlauf freigegeben.')}>Löschlauf freigeben</button>`
             : nothing}`,
       },
     ]
@@ -117,7 +117,7 @@ export class FvOperations extends Page {
             { key: 'status', label: 'Status', value: (f: Failed) => outboxStatus[f.status] ?? f.status },
             { key: 'fehlercode', label: 'Fehler' },
             { key: 'erstellt', label: 'Erstellt', value: (f: Failed) => instant(f.erstellt) },
-            { key: 'x', label: '', sort: false, render: (f: Failed) => html`<button type="button" @click=${() => this.act(() => api.post(`/intern/post/${f.id}/erneut`), 'Neuer Versuch geplant.')}>Erneut senden</button>` },
+            { key: 'x', label: '', sort: false, render: (f: Failed) => html`<button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut senden</button>` },
           ] as Column<Failed>[]}
           .rows=${this.failed}
           empty="Keine Zustellfehler."
@@ -130,7 +130,7 @@ export class FvOperations extends Page {
             { key: 'name', label: 'Person' },
             { key: 'anzahl', label: 'Sitzungen' },
             { key: 'zuletzt_genutzt', label: 'Zuletzt', value: (s: Ops['sitzungen'][0]) => instant(s.zuletzt_genutzt) },
-            { key: 'x', label: '', sort: false, render: (s: Ops['sitzungen'][0]) => html`<button type="button" @click=${() => this.act(() => api.post('/intern/betrieb/sitzungen-beenden', { person: s.person }), 'Sitzungen beendet.')}>Sitzungen beenden</button>` },
+            { key: 'x', label: '', sort: false, render: (s: Ops['sitzungen'][0]) => html`<button type="button" @click=${() => this.act(() => api.post('/internal/ops/end-sessions', { person: s.person }), 'Sitzungen beendet.')}>Sitzungen beenden</button>` },
           ] as Column<Ops['sitzungen'][0]>[]}
           .rows=${d.sitzungen}
         ></fv-tabelle>
@@ -180,7 +180,7 @@ export class FvTexts extends Page {
   content = ''
   from = ''
   async load() {
-    this.data = await api.get<Record<string, TextVersion[]>>('/intern/texte')
+    this.data = await api.get<Record<string, TextVersion[]>>('/internal/texts')
     if (!this.key) this.key = Object.keys(this.data)[0] ?? ''
     const cur = (this.data[this.key] ?? [])[0] // newest first
     this.content = cur?.inhalt ?? ''
@@ -195,7 +195,7 @@ export class FvTexts extends Page {
       <fv-auswahl label="Text" .value=${this.key}
         .options=${Object.keys(this.data).map((k) => ({ value: k, label: FvTexts.labels[k] ?? k }))}
         @change=${(e: Event) => { this.key = (e.target as HTMLSelectElement).value; void this.reload() }}></fv-auswahl>
-      <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/intern/texte', { schluessel: this.key, inhalt: this.content, gueltig_ab: fromLocalInput(this.from) }), 'Neue Fassung veröffentlicht.') }}>
+      <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post('/internal/texts', { schluessel: this.key, inhalt: this.content, gueltig_ab: fromLocalInput(this.from) }), 'Neue Fassung veröffentlicht.') }}>
         <fv-feld label="Inhalt" type="textarea" required .value=${this.content} .error=${this.fe('inhalt')} @input=${(e: Event) => (this.content = (e.target as HTMLTextAreaElement).value)}></fv-feld>
         <fv-feld label="Gültig ab (leer: sofort)" type="datetime-local" .value=${this.from} @input=${(e: Event) => (this.from = (e.target as HTMLInputElement).value)}></fv-feld>
         <p class="buttons"><button type="submit" class="primary" ?disabled=${this.busy}>Als neue Fassung veröffentlichen</button></p>
@@ -225,14 +225,14 @@ const mailingStatus: Record<string, string> = { draft: 'Entwurf', sending: 'wird
 export class FvMailingList extends Page {
   list: Mailing[] = []
   async load() {
-    this.list = await api.get<Mailing[]>('/intern/sendungen')
+    this.list = await api.get<Mailing[]>('/internal/mailings')
   }
   view() {
     return html`<h1>Rundmails</h1>
-      <p><a class="button primary" href="/intern/post/neu">Neue Rundmail</a></p>
+      <p><a class="button primary" href="/internal/outbox/new">Neue Rundmail</a></p>
       <fv-tabelle
         .columns=${[
-          { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/intern/post/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
+          { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/internal/outbox/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
           { key: 'zielgruppe_name', label: 'Empfänger' },
           { key: 'status', label: 'Status', value: (m: Mailing) => mailingStatus[m.status] ?? m.status },
           { key: 'empfaenger_anzahl', label: 'Anzahl' },
@@ -251,7 +251,7 @@ export class FvMailingNew extends Page {
   group = ''
   count: number | null = null
   async load() {
-    this.groups = await api.get<{ id: string; name: string }[]>('/intern/sendungen/zielgruppen')
+    this.groups = await api.get<{ id: string; name: string }[]>('/internal/mailings/audiences')
     if (!this.group && this.groups.length) await this.pick(this.groups[0].id)
   }
   hasData() {
@@ -261,7 +261,7 @@ export class FvMailingNew extends Page {
     this.group = g
     this.count = null
     this.requestUpdate()
-    const r = await api.get<{ anzahl: number }>(`/intern/sendungen/empfaenger?zielgruppe=${encodeURIComponent(g)}`)
+    const r = await api.get<{ anzahl: number }>(`/internal/mailings/recipients?zielgruppe=${encodeURIComponent(g)}`)
     this.count = r.anzahl
     this.requestUpdate()
   }
@@ -280,9 +280,9 @@ export class FvMailingNew extends Page {
   private async save() {
     let id = ''
     const ok = await this.act(async () => {
-      id = (await api.post<Mailing>('/intern/sendungen', { betreff: this.subject, text: this.text, zielgruppe: this.group })).id
+      id = (await api.post<Mailing>('/internal/mailings', { betreff: this.subject, text: this.text, zielgruppe: this.group })).id
     }, '', false)
-    if (ok) navigate(`/intern/post/${id}`)
+    if (ok) navigate(`/internal/outbox/${id}`)
   }
 }
 
@@ -292,7 +292,7 @@ export class FvMailingDetail extends Page {
   m: Mailing | null = null
   count: number | null = null
   async load() {
-    this.m = await api.get<Mailing>(`/intern/sendungen/${this.ident}`)
+    this.m = await api.get<Mailing>(`/internal/mailings/${this.ident}`)
   }
   /** confirm counts the recipients right before sending; a draft may be days old. */
   private async confirmSend() {
@@ -300,7 +300,7 @@ export class FvMailingDetail extends Page {
     this.querySelector<FvDialog>('#senden')?.show()
     this.requestUpdate()
     try {
-      this.count = (await api.get<{ anzahl: number }>(`/intern/sendungen/empfaenger?zielgruppe=${encodeURIComponent(this.m!.zielgruppe)}`)).anzahl
+      this.count = (await api.get<{ anzahl: number }>(`/internal/mailings/recipients?zielgruppe=${encodeURIComponent(this.m!.zielgruppe)}`)).anzahl
     } catch {
       this.count = -1
     }
@@ -323,21 +323,21 @@ export class FvMailingDetail extends Page {
       <pre class="text">${m.text}</pre>
       ${draft
         ? html`<p class="buttons">
-            <button type="button" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/intern/sendungen/${m.id}/test`), 'Testmail an Ihre Adresse gesendet.')}>Testversand an mich</button>
+            <button type="button" ?disabled=${this.busy} @click=${() => this.act(() => api.post(`/internal/mailings/${m.id}/test`), 'Testmail an Ihre Adresse gesendet.')}>Testversand an mich</button>
             <button type="button" class="primary" ?disabled=${this.busy} @click=${() => this.confirmSend()}>Senden …</button>
           </p>
           <fv-dialog id="senden" heading="Rundmail senden?">
             <p><strong>${this.count === null ? 'Empfänger werden gezählt …' : this.count < 0 ? 'Die Empfänger lassen sich gerade nicht zählen.' : `Derzeit ${this.count} Empfänger.`}</strong></p>
             <p>Beim Senden wird die Liste noch einmal ermittelt. Die Mail geht an jede Adresse genau einmal. Das lässt sich nicht zurücknehmen.</p>
-            <p class="buttons"><button type="button" class="primary" @click=${async () => { this.querySelector<FvDialog>('#senden')?.close(); await this.act(() => api.post(`/intern/sendungen/${m.id}/senden`), 'Die Rundmail wird versendet.') }}>Jetzt senden</button>
+            <p class="buttons"><button type="button" class="primary" @click=${async () => { this.querySelector<FvDialog>('#senden')?.close(); await this.act(() => api.post(`/internal/mailings/${m.id}/send`), 'Die Rundmail wird versendet.') }}>Jetzt senden</button>
             <button type="button" @click=${() => this.querySelector<FvDialog>('#senden')?.close()}>Abbrechen</button></p>
           </fv-dialog>`
         : html`<h2>Zustellung</h2>
             <ul>${(m.zustellung ?? []).map((z) => html`<li>${outboxStatus[z.status] ?? z.status}: ${z.anzahl}</li>`)}</ul>
             ${(m.fehler ?? []).length
-              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} <button type="button" @click=${() => this.act(() => api.post(`/intern/post/${f.id}/erneut`), 'Neuer Versuch geplant.')}>Erneut</button></li>`)}</ul>`
+              ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} <button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button></li>`)}</ul>`
               : nothing}`}
-      <p><a href="/intern/post">Zurück zur Übersicht</a></p>`
+      <p><a href="/internal/outbox">Zurück zur Übersicht</a></p>`
   }
 }
 
@@ -348,13 +348,13 @@ export function defineOps() {
 }
 
 export const opsRoutes = (withMail: boolean, withTexts: boolean) => [
-  { path: '/intern/betrieb', render: () => html`<fv-betrieb></fv-betrieb>` },
-  ...(withTexts ? [{ path: '/intern/texte', render: () => html`<fv-texte></fv-texte>` }] : []),
+  { path: '/internal/ops', render: () => html`<fv-betrieb></fv-betrieb>` },
+  ...(withTexts ? [{ path: '/internal/texts', render: () => html`<fv-texte></fv-texte>` }] : []),
   ...(withMail
     ? [
-        { path: '/intern/post', render: () => html`<fv-post-liste></fv-post-liste>` },
-        { path: '/intern/post/neu', render: () => html`<fv-post-neu></fv-post-neu>` },
-        { path: '/intern/post/:id', render: (p: Record<string, string>) => html`<fv-post-detail .ident=${p.id}></fv-post-detail>` },
+        { path: '/internal/outbox', render: () => html`<fv-post-liste></fv-post-liste>` },
+        { path: '/internal/outbox/new', render: () => html`<fv-post-neu></fv-post-neu>` },
+        { path: '/internal/outbox/:id', render: (p: Record<string, string>) => html`<fv-post-detail .ident=${p.id}></fv-post-detail>` },
       ]
     : []),
 ]

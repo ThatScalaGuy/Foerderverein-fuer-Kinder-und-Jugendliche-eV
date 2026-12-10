@@ -25,7 +25,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return
 	}
 
-	in.GET("/betrieb", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/ops", roles, func(e *core.RequestEvent, p *access.Person) error {
 		out := map[string]any{}
 		var counts []struct {
 			Status string `db:"status" json:"status"`
@@ -79,7 +79,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.JSON(200, out)
 	})
 
-	in.PUT("/betrieb/fristen/{art}", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.PUT("/ops/retention/{art}", roles, func(e *core.RequestEvent, p *access.Person) error {
 		art := e.Request.PathValue("art")
 		known := false
 		for _, t := range s.Retention.Types {
@@ -114,7 +114,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.NoContent(204)
 	})
 
-	in.POST("/betrieb/fristen/{art}/freigeben", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/ops/retention/{art}/release", roles, func(e *core.RequestEvent, p *access.Person) error {
 		art := e.Request.PathValue("art")
 		err := s.App.RunInTransaction(func(tx core.App) error {
 			if err := retention.Approve(tx, art); err != nil {
@@ -128,7 +128,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.NoContent(204)
 	})
 
-	in.POST("/betrieb/sitzungen-beenden", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/ops/end-sessions", roles, func(e *core.RequestEvent, p *access.Person) error {
 		var body struct {
 			Person string `json:"person"`
 		}
@@ -145,7 +145,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.JSON(200, map[string]int{"beendet": n})
 	})
 
-	in.GET("/betrieb/protokoll", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/ops/log", roles, func(e *core.RequestEvent, p *access.Person) error {
 		q := e.Request.URL.Query()
 		page, _ := strconv.Atoi(q.Get("seite"))
 		filter, params := "id != ''", dbx.Params{}
@@ -173,7 +173,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.JSON(200, out)
 	})
 
-	in.GET("/post/fehler", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/outbox/failed", roles, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("outbox", "status = 'abandoned' || status = 'failed'", "-updated", 200, 0)
 		if err != nil {
 			return err
@@ -188,7 +188,7 @@ func registerOps(s *Service, in *auth.Internal) {
 		return e.JSON(200, out)
 	})
 
-	in.POST("/post/{id}/erneut", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/outbox/{id}/retry", roles, func(e *core.RequestEvent, p *access.Person) error {
 		if err := s.Outbox.Retry(s.App, e.Request.PathValue("id")); err != nil {
 			return web.NotFound()
 		}
@@ -209,7 +209,7 @@ func registerTexts(s *Service, in *auth.Internal, roles []string) {
 	for _, k := range s.Def.TextKeys {
 		allowed[k] = true
 	}
-	in.GET("/texte", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/texts", roles, func(e *core.RequestEvent, p *access.Person) error {
 		out := map[string]any{}
 		for _, k := range s.Def.TextKeys {
 			all, err := texts.All(s.App, k)
@@ -220,7 +220,7 @@ func registerTexts(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/texte", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/texts", roles, func(e *core.RequestEvent, p *access.Person) error {
 		var body struct {
 			Schluessel string     `json:"schluessel"`
 			Inhalt     string     `json:"inhalt"`
@@ -268,7 +268,7 @@ func mailingJSON(app core.App, aud outbox.Audiences, r *core.Record) map[string]
 }
 
 func registerMailings(s *Service, in *auth.Internal, roles []string) {
-	in.GET("/sendungen", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/mailings", roles, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("mailings", "id != ''", "-created", 200, 0)
 		if err != nil {
 			return err
@@ -279,7 +279,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.JSON(200, out)
 	})
-	in.GET("/sendungen/zielgruppen", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/mailings/audiences", roles, func(e *core.RequestEvent, p *access.Person) error {
 		list, err := s.Audiences.List(s.App)
 		if err != nil {
 			return err
@@ -290,7 +290,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.JSON(200, out)
 	})
-	in.GET("/sendungen/empfaenger", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/mailings/recipients", roles, func(e *core.RequestEvent, p *access.Person) error {
 		aud := e.Request.URL.Query().Get("zielgruppe")
 		if s.Audiences.Check(s.App, aud) != nil {
 			return web.Invalid(map[string]string{"zielgruppe": "ungueltig"})
@@ -301,7 +301,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.JSON(200, map[string]int{"anzahl": len(addrs)})
 	})
-	in.POST("/sendungen", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/mailings", roles, func(e *core.RequestEvent, p *access.Person) error {
 		var body struct {
 			Betreff    string `json:"betreff"`
 			Text       string `json:"text"`
@@ -316,7 +316,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.JSON(201, mailingJSON(s.App, s.Audiences, r))
 	})
-	in.GET("/sendungen/{id}", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/mailings/{id}", roles, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := s.App.FindRecordById("mailings", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()
@@ -339,7 +339,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		out["fehler"] = fehler
 		return e.JSON(200, out)
 	})
-	in.POST("/sendungen/{id}/test", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/mailings/{id}/test", roles, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := s.App.FindRecordById("mailings", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()
@@ -353,7 +353,7 @@ func registerMailings(s *Service, in *auth.Internal, roles []string) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/sendungen/{id}/senden", roles, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/mailings/{id}/send", roles, func(e *core.RequestEvent, p *access.Person) error {
 		id := e.Request.PathValue("id")
 		n, err := s.Outbox.Dispatch(s.App, s.Audiences, id)
 		if err != nil {

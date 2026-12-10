@@ -24,7 +24,7 @@ export interface Reminder {
 }
 export type Group = { id: string; name: string }
 
-export const loadGroups = () => api.get<Group[]>('/intern/sendungen/zielgruppen')
+export const loadGroups = () => api.get<Group[]>('/internal/mailings/audiences')
 
 /** Reminder before the registration deadline (C9). Changes r in place. */
 export function reminderFields(r: Reminder, groups: Group[], fe: (k: string) => string) {

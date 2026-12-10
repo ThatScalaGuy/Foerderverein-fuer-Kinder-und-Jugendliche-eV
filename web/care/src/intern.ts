@@ -22,7 +22,7 @@ interface Today {
 class BtToday extends Page {
   d: Today | null = null
   async load() {
-    this.d = await api.get<Today>('/intern/heute')
+    this.d = await api.get<Today>('/internal/today')
   }
   view() {
     const d = this.d!
@@ -33,9 +33,9 @@ class BtToday extends Page {
         ${y
           ? html`<div class="card"><h2>Mittag</h2><p class="figure">${d.tagesliste!.length}</p><p>Kinder heute</p>
               <p>Essen: ${d.essen!.vegetarisch} vegetarisch, ${d.essen!.nicht_vegetarisch} nicht vegetarisch</p>
-              <a href=${`/intern/mittag/${y.kennung}/tag/${d.datum}`}>Tagesliste</a></div>
+              <a href=${`/internal/lunch/${y.kennung}/day/${d.datum}`}>Tagesliste</a></div>
             <div class="card"><h2>Neue Anmeldungen</h2><p class="figure">${d.neue_anmeldungen}</p>
-              <a href=${`/intern/mittag/${y.kennung}/anmeldungen?status=eingegangen`}>Prüfen</a></div>`
+              <a href=${`/internal/lunch/${y.kennung}/registrations?status=eingegangen`}>Prüfen</a></div>`
           : html`<div class="card"><h2>Mittag</h2><p>Kein laufendes Schuljahr.</p></div>`}
       </div>
       ${y && d.tagesliste!.length
@@ -53,29 +53,29 @@ FvTexts.labels = { privacy: 'Datenschutzhinweise', lunch_notice: 'Hinweis Mittag
 void startIntern(
   'Betreuung intern',
   [
-    { href: '/intern/', label: 'Heute' },
-    { href: '/intern/mittag', label: 'Mittag' },
-    { href: '/intern/ferien', label: 'Ferien' },
-    { href: '/intern/post', label: 'Rundmail', roles: LEAD },
-    { href: '/intern/texte', label: 'Texte', roles: LEAD },
-    { href: '/intern/betrieb', label: 'Betrieb', roles: LEAD },
+    { href: '/internal/', label: 'Heute' },
+    { href: '/internal/lunch', label: 'Mittag' },
+    { href: '/internal/holiday', label: 'Ferien' },
+    { href: '/internal/outbox', label: 'Rundmail', roles: LEAD },
+    { href: '/internal/texts', label: 'Texte', roles: LEAD },
+    { href: '/internal/ops', label: 'Betrieb', roles: LEAD },
   ],
   [
-    { path: '/intern', render: () => html`<bt-heute></bt-heute>` },
-    { path: '/intern/mittag', render: () => html`<bt-schuljahre></bt-schuljahre>` },
-    { path: '/intern/mittag/:slug', render: (p) => html`<bt-schuljahr .slug=${p.slug}></bt-schuljahr>` },
-    { path: '/intern/mittag/:slug/anmeldungen', render: (p) => html`<bt-anmeldungen .slug=${p.slug}></bt-anmeldungen>` },
-    { path: '/intern/mittag/:slug/anmeldungen/neu', render: (p) => html`<bt-mittag-erfassen .slug=${p.slug}></bt-mittag-erfassen>` },
-    { path: '/intern/mittag/:slug/anmeldungen/:rid', render: (p) => html`<bt-anmeldung .slug=${p.slug} .rid=${p.rid}></bt-anmeldung>` },
-    { path: '/intern/mittag/:slug/tag/:datum', render: (p) => html`<bt-tagesliste .slug=${p.slug} .date=${p.datum}></bt-tagesliste>` },
-    { path: '/intern/mittag/:slug/essen/:datum', render: (p) => html`<bt-essensliste .slug=${p.slug} .date=${p.datum || today()}></bt-essensliste>` },
-    { path: '/intern/ferien', render: () => html`<bt-zeitraeume></bt-zeitraeume>` },
-    { path: '/intern/ferien/:slug', render: (p) => html`<bt-zeitraum .slug=${p.slug}></bt-zeitraum>` },
-    { path: '/intern/ferien/:slug/belegung', render: (p) => html`<bt-belegung .slug=${p.slug}></bt-belegung>` },
-    { path: '/intern/ferien/:slug/buchungen', render: (p) => html`<bt-buchungen .slug=${p.slug}></bt-buchungen>` },
-    { path: '/intern/ferien/:slug/buchungen/neu', render: (p) => html`<bt-buchung-erfassen .slug=${p.slug}></bt-buchung-erfassen>` },
-    { path: '/intern/ferien/:slug/buchungen/:bid', render: (p) => html`<bt-buchung .slug=${p.slug} .bid=${p.bid}></bt-buchung>` },
-    { path: '/intern/ferien/:slug/tag/:datum', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .date=${p.datum}></bt-ferien-tag>` },
+    { path: '/internal', render: () => html`<bt-heute></bt-heute>` },
+    { path: '/internal/lunch', render: () => html`<bt-schuljahre></bt-schuljahre>` },
+    { path: '/internal/lunch/:slug', render: (p) => html`<bt-schuljahr .slug=${p.slug}></bt-schuljahr>` },
+    { path: '/internal/lunch/:slug/registrations', render: (p) => html`<bt-anmeldungen .slug=${p.slug}></bt-anmeldungen>` },
+    { path: '/internal/lunch/:slug/registrations/new', render: (p) => html`<bt-mittag-erfassen .slug=${p.slug}></bt-mittag-erfassen>` },
+    { path: '/internal/lunch/:slug/registrations/:rid', render: (p) => html`<bt-anmeldung .slug=${p.slug} .rid=${p.rid}></bt-anmeldung>` },
+    { path: '/internal/lunch/:slug/day/:datum', render: (p) => html`<bt-tagesliste .slug=${p.slug} .date=${p.datum}></bt-tagesliste>` },
+    { path: '/internal/lunch/:slug/meals/:datum', render: (p) => html`<bt-essensliste .slug=${p.slug} .date=${p.datum || today()}></bt-essensliste>` },
+    { path: '/internal/holiday', render: () => html`<bt-zeitraeume></bt-zeitraeume>` },
+    { path: '/internal/holiday/:slug', render: (p) => html`<bt-zeitraum .slug=${p.slug}></bt-zeitraum>` },
+    { path: '/internal/holiday/:slug/occupancy', render: (p) => html`<bt-belegung .slug=${p.slug}></bt-belegung>` },
+    { path: '/internal/holiday/:slug/bookings', render: (p) => html`<bt-buchungen .slug=${p.slug}></bt-buchungen>` },
+    { path: '/internal/holiday/:slug/bookings/new', render: (p) => html`<bt-buchung-erfassen .slug=${p.slug}></bt-buchung-erfassen>` },
+    { path: '/internal/holiday/:slug/bookings/:bid', render: (p) => html`<bt-buchung .slug=${p.slug} .bid=${p.bid}></bt-buchung>` },
+    { path: '/internal/holiday/:slug/day/:datum', render: (p) => html`<bt-ferien-tag .slug=${p.slug} .date=${p.datum}></bt-ferien-tag>` },
     ...opsRoutes(true, true),
   ],
   TEAM,

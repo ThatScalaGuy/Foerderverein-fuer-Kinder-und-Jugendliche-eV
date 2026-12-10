@@ -153,7 +153,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return out
 	}
 
-	in.GET("/bereiche", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/areas", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -198,7 +198,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return e.JSON(200, map[string]any{"bereiche": areas, "freigegebene_ordner": sf, "freigegebene_dokumente": sd, "zuletzt": latest, "verwaltung": r.Admin()})
 	})
 
-	in.GET("/ordner/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/folders/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -231,7 +231,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, map[string]any{"ordner": folderJSON(f, r.Folder(f.Id)), "pfad_teile": crumbs, "unterordner": sl, "dokumente": visibleDocs(r, rows)})
 	})
-	in.POST("/ordner", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/folders", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Name   string `json:"name"`
 			Parent string `json:"eltern"`
@@ -253,7 +253,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(201, folderJSON(f, Write))
 	})
-	in.PATCH("/ordner/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/folders/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Name   *string `json:"name"`
 			Parent *string `json:"eltern"`
@@ -287,7 +287,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, folderJSON(f, r.Folder(f.Id)))
 	})
-	in.DELETE("/ordner/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.DELETE("/folders/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -305,7 +305,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return e.NoContent(204)
 	})
 
-	in.POST("/ordner/{id}/dokumente", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/folders/{id}/documents", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -328,7 +328,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(201, rows[0].json(Write))
 	})
-	in.GET("/dokumente/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/documents/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -355,7 +355,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		out["versionen"] = vl
 		return e.JSON(200, out)
 	})
-	in.PATCH("/dokumente/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/documents/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Title  *string `json:"titel"`
 			Tags   *string `json:"schlagworte"`
@@ -406,7 +406,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.DELETE("/dokumente/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.DELETE("/documents/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -420,7 +420,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/dokumente/{id}/wiederherstellen", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/documents/{id}/restore", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -434,7 +434,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.POST("/dokumente/{id}/versionen", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/documents/{id}/versions", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -468,7 +468,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return v, nil
 	}
-	in.GET("/dokumente/{id}/versionen/{nummer}/inhalt", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/documents/{id}/versions/{nummer}/content", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -503,7 +503,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return err
 	})
 	// Same right as the download. The preview is made from the stored file each time and is not kept.
-	in.GET("/dokumente/{id}/versionen/{nummer}/vorschau", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/documents/{id}/versions/{nummer}/preview", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -539,7 +539,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		h.Set("Cache-Control", "private, no-store")
 		return e.Blob(200, "image/jpeg", img)
 	})
-	in.POST("/dokumente/{id}/versionen/{nummer}/aktuell", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/documents/{id}/versions/{nummer}/current", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -559,7 +559,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return e.JSON(201, map[string]int{"nummer": n})
 	})
 
-	in.GET("/suche", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/search", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		q := strings.ToLower(strings.TrimSpace(e.Request.URL.Query().Get("q")))
 		if len(q) < 2 {
 			return web.Invalid(map[string]string{"q": "zu_kurz"})
@@ -599,7 +599,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, hits)
 	})
-	in.GET("/papierkorb", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/trash", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -630,7 +630,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return web.Invalid(map[string]string{"ziel": "ordner_oder_dokument"})
 	}
-	in.GET("/freigaben", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/shares", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -650,7 +650,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return e.JSON(200, out)
 	})
 	// All shares with their target, so a staff change can remove a person's single shares in one place.
-	in.GET("/verwaltung/freigaben", []string{RoleAdmin}, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/admin/shares", []string{RoleAdmin}, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("shares", "id != ''", "kind,recipient", 0, 0)
 		if err != nil {
 			return err
@@ -667,7 +667,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/freigaben", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/shares", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		var b struct {
 			Folder    string `json:"ordner"`
 			Document  string `json:"dokument"`
@@ -728,7 +728,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(201, map[string]string{"id": id})
 	})
-	in.DELETE("/freigaben/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.DELETE("/shares/{id}", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -755,7 +755,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(204)
 	})
-	in.GET("/personen", anyone, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/people", anyone, func(e *core.RequestEvent, p *access.Person) error {
 		r, err := load(p)
 		if err != nil {
 			return err
@@ -775,7 +775,7 @@ func registerRoutes(s *app.Service, in *auth.Internal) {
 		return e.JSON(200, out)
 	})
 
-	in.GET("/ordner/{id}/export.zip", []string{RoleAdmin}, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/folders/{id}/export.zip", []string{RoleAdmin}, func(e *core.RequestEvent, p *access.Person) error {
 		root, err := s.App.FindRecordById("folders", e.Request.PathValue("id"))
 		if err != nil {
 			return web.NotFound()

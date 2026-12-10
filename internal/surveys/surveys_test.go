@@ -26,7 +26,7 @@ func fields() []map[string]any {
 func setup(t *testing.T) (*testutil.Env, testutil.Session, string) {
 	env := testutil.New(t, surveys.Definition(), now)
 	ed := env.Login("pflege", surveys.RoleEditor)
-	r := env.Do("POST", "/api/v1/intern/abfragen", map[string]any{"kennung": "sommerfest", "titel": "Sommerfest", "felder": fields(),
+	r := env.Do("POST", "/api/v1/internal/surveys", map[string]any{"kennung": "sommerfest", "titel": "Sommerfest", "felder": fields(),
 		"frist": now.Add(48 * time.Hour).Format(time.RFC3339)}, &ed).Expect(t, 201).JSON(t)
 	return env, ed, r["id"].(string)
 }
@@ -38,13 +38,13 @@ func answer(k string, version int, values ...any) map[string]any {
 func TestSurveyFlow(t *testing.T) {
 	env, ed, id := setup(t)
 	other := env.Login("x", "betreuung-leitung")
-	env.Do("GET", "/api/v1/intern/abfragen", nil, &other).Expect(t, 403)
+	env.Do("GET", "/api/v1/internal/surveys", nil, &other).Expect(t, 403)
 
 	// Drafts are not public. Opening needs a deletion period.
 	env.Do("GET", "/api/v1/abfragen/sommerfest", nil, nil).Expect(t, 404)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
-	env.Do("PUT", "/api/v1/intern/betrieb/fristen/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
+	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
 
 	pub := env.Do("GET", "/api/v1/abfragen/sommerfest", nil, nil).Expect(t, 200).JSON(t)
 	if pub["offen"] != true || pub["id"] != nil || len(pub["felder"].([]any)) != 5 {
@@ -70,15 +70,15 @@ func TestSurveyFlow(t *testing.T) {
 	// A changed question after answers gives a new version; old answers keep their fields.
 	changed := fields()
 	changed[0]["werte"] = []string{"Samstag", "Sonntag", "Montag"}
-	d := env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"felder": changed}, &ed).Expect(t, 200).JSON(t)
+	d := env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"felder": changed}, &ed).Expect(t, 200).JSON(t)
 	if d["fassung"].(float64) != 2 {
 		t.Fatal(d)
 	}
-	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"kennung": "neu"}, &ed).Expect(t, 409)
+	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"kennung": "neu"}, &ed).Expect(t, 409)
 	env.Do("POST", "/api/v1/abfragen/sommerfest/antworten", answer("vorgang-0003-abcdefghijk", 1, "Samstag", nil, true, nil, nil), nil).Expect(t, 409)
 	env.Do("POST", "/api/v1/abfragen/sommerfest/antworten", answer("vorgang-0003-abcdefghijk", 2, "Montag", nil, true, nil, nil), nil).Expect(t, 201)
 
-	res := env.Do("GET", "/api/v1/intern/abfragen/"+id+"/auswertung", nil, &ed).Expect(t, 200).JSON(t)
+	res := env.Do("GET", "/api/v1/internal/surveys/"+id+"/evaluation", nil, &ed).Expect(t, 200).JSON(t)
 	vs := res["fassungen"].([]any)
 	if len(vs) != 2 {
 		t.Fatal(vs)
@@ -91,7 +91,7 @@ func TestSurveyFlow(t *testing.T) {
 	if avg := v1["ergebnisse"].([]any)[3].(map[string]any)["durchschnitt"].(float64); avg != 2 {
 		t.Fatal(avg)
 	}
-	x := env.Do("GET", "/api/v1/intern/abfragen/"+id+"/export.xlsx", nil, &ed).Expect(t, 200)
+	x := env.Do("GET", "/api/v1/internal/surveys/"+id+"/export.xlsx", nil, &ed).Expect(t, 200)
 	if !strings.Contains(x.Header.Get("Content-Type"), "spreadsheet") {
 		t.Fatal(x.Header)
 	}
@@ -103,28 +103,28 @@ func TestSurveyFlow(t *testing.T) {
 	if err := surveys.CloseExpired(env.App, env.Now); err != nil {
 		t.Fatal(err)
 	}
-	if st := env.Do("GET", "/api/v1/intern/abfragen/"+id, nil, &ed).Expect(t, 200).JSON(t)["status"]; st != "geschlossen" {
+	if st := env.Do("GET", "/api/v1/internal/surveys/"+id, nil, &ed).Expect(t, 200).JSON(t)["status"]; st != "geschlossen" {
 		t.Fatal(st)
 	}
 	// Closed by the deadline: only a new deadline is allowed, then it opens again.
-	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"titel": "Neu"}, &ed).Expect(t, 409)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
-	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"frist": env.Now.Add(time.Hour).Format(time.RFC3339)}, &ed).Expect(t, 200)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "geschlossen"}, &ed).Expect(t, 200)
-	env.Do("POST", "/api/v1/intern/betrieb/fristen/surveys/freigeben", nil, &ed).Expect(t, 204)
+	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"titel": "Neu"}, &ed).Expect(t, 409)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 409)
+	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"frist": env.Now.Add(time.Hour).Format(time.RFC3339)}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "geschlossen"}, &ed).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/ops/retention/surveys/release", nil, &ed).Expect(t, 204)
 	env.Now = now.Add(80 * 24 * time.Hour)
 	ed = env.Login("pflege", surveys.RoleEditor)
 	if err := env.S.Retention.Run(env.App); err != nil {
 		t.Fatal(err)
 	}
-	env.Do("GET", "/api/v1/intern/abfragen/"+id, nil, &ed).Expect(t, 200)
+	env.Do("GET", "/api/v1/internal/surveys/"+id, nil, &ed).Expect(t, 200)
 	env.Now = now.Add(95 * 24 * time.Hour)
 	ed = env.Login("pflege", surveys.RoleEditor)
 	if err := env.S.Retention.Run(env.App); err != nil {
 		t.Fatal(err)
 	}
-	env.Do("GET", "/api/v1/intern/abfragen/"+id, nil, &ed).Expect(t, 404)
+	env.Do("GET", "/api/v1/internal/surveys/"+id, nil, &ed).Expect(t, 404)
 	if n, _ := env.App.CountRecords("answers"); n != 0 {
 		t.Fatal("answers left", n)
 	}
@@ -134,12 +134,12 @@ func TestSurveyFlow(t *testing.T) {
 // so a form loaded before the change cannot be stored against the new questions.
 func TestOpenSurveyChangeRaisesVersion(t *testing.T) {
 	env, ed, id := setup(t)
-	env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"felder": fields()[:4]}, &ed).Expect(t, 200) // draft: same version
-	env.Do("PUT", "/api/v1/intern/betrieb/fristen/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
-	env.Do("POST", "/api/v1/intern/abfragen/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
+	env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"felder": fields()[:4]}, &ed).Expect(t, 200) // draft: same version
+	env.Do("PUT", "/api/v1/internal/ops/retention/surveys", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &ed).Expect(t, 204)
+	env.Do("POST", "/api/v1/internal/surveys/"+id+"/status", map[string]string{"status": "offen"}, &ed).Expect(t, 200)
 	changed := fields()[:4]
 	changed[2]["beschriftung"] = "Kommen Sie am Sonntag?"
-	d := env.Do("PATCH", "/api/v1/intern/abfragen/"+id, map[string]any{"felder": changed}, &ed).Expect(t, 200).JSON(t)
+	d := env.Do("PATCH", "/api/v1/internal/surveys/"+id, map[string]any{"felder": changed}, &ed).Expect(t, 200).JSON(t)
 	if d["fassung"].(float64) != 2 {
 		t.Fatal(d["fassung"])
 	}

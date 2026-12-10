@@ -210,7 +210,7 @@ func SetCapacity(app core.App, dayID string, capacity int, who *access.Person) e
 	})
 }
 
-// DaySpec is one day in PUT …/tage.
+// DaySpec is one day in PUT …/days.
 type DaySpec struct {
 	Date     string   `json:"datum"`
 	Capacity int      `json:"kapazitaet"`

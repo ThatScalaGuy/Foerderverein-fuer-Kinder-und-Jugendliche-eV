@@ -15,9 +15,9 @@ import (
 // DevLogin reports a build with the test sign-in.
 const DevLogin = true
 
-// registerDevLogin adds GET /anmelden/entwicklung?sub=…&name=…&rollen=a,b without Pocket ID.
+// registerDevLogin adds GET /auth/dev?sub=…&name=…&rollen=a,b without Pocket ID.
 func registerDevLogin(a *Auth, r *router.Router[*core.RequestEvent]) {
-	r.GET("/anmelden/entwicklung", func(e *core.RequestEvent) error {
+	r.GET("/auth/dev", func(e *core.RequestEvent) error {
 		q := e.Request.URL.Query()
 		sub := q.Get("sub")
 		if sub == "" {

@@ -21,15 +21,15 @@ func setupLunch(t *testing.T) *lunchFixture {
 	t.Helper()
 	env := testutil.New(t, care.Definition(), now)
 	f := &lunchFixture{env: env, lead: env.Login("leitung", lead), team: env.Login("team", team)}
-	env.Do("PUT", "/api/v1/intern/betrieb/fristen/lunch_registrations", map[string]any{"tage": 365, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
-	y := env.Do("POST", "/api/v1/intern/mittag/schuljahre", map[string]any{
+	env.Do("PUT", "/api/v1/internal/ops/retention/lunch_registrations", map[string]any{"tage": 365, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	y := env.Do("POST", "/api/v1/internal/lunch/school-years", map[string]any{
 		"kennung": "2026-27", "bezeichnung": "Schuljahr 2026/27", "beginn": "2026-09-14", "ende": "2027-07-30",
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(240 * time.Hour),
 		"zeiten_je_tag": map[string][]string{"mo": {"14:00", "16:00"}, "tu": {"14:00"}, "we": {"14:00"}, "th": {"14:00"}, "fr": {"13:00"}},
 		"essenstage":    []string{"mo", "we"},
 	}, &f.lead).Expect(t, 201).JSON(t)
 	f.year = y["id"].(string)
-	env.Do("POST", "/api/v1/intern/mittag/schuljahre/"+f.year+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
+	env.Do("POST", "/api/v1/internal/lunch/school-years/"+f.year+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
 	return f
 }
 
@@ -45,7 +45,7 @@ func registration(k, child string, plan map[string]map[string]string) map[string
 func (f *lunchFixture) register(t *testing.T, k, child string, plan map[string]map[string]string) string {
 	r := f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", registration(k, child, plan), nil).Expect(t, 201).JSON(t)
 	id := r["id"].(string)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/uebernehmen", nil, &f.lead).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/accept", nil, &f.lead).Expect(t, 204)
 	return id
 }
 
@@ -57,7 +57,7 @@ func TestLunchDayListAndMeals(t *testing.T) {
 	// Received but not accepted: not in lists.
 	f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", registration(key(4), "Dora", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}}), nil).Expect(t, 201)
 
-	mon := f.env.Do("GET", "/api/v1/intern/mittag/tagesliste?schuljahr="+f.year+"&datum=2027-03-01", nil, &f.team).Expect(t, 200).JSON(t)
+	mon := f.env.Do("GET", "/api/v1/internal/lunch/day-list?schuljahr="+f.year+"&datum=2027-03-01", nil, &f.team).Expect(t, 200).JSON(t)
 	list := mon["teilnehmer"].([]any)
 	if len(list) != 3 {
 		t.Fatalf("monday %d", len(list))
@@ -70,17 +70,17 @@ func TestLunchDayListAndMeals(t *testing.T) {
 	if meals["vegetarisch"].(float64) != 1 || meals["nicht_vegetarisch"].(float64) != 1 || meals["gesamt"].(float64) != 2 {
 		t.Fatal(meals)
 	}
-	tue := f.env.Do("GET", "/api/v1/intern/mittag/tagesliste?schuljahr="+f.year+"&datum=2027-03-02", nil, &f.team).Expect(t, 200).JSON(t)
+	tue := f.env.Do("GET", "/api/v1/internal/lunch/day-list?schuljahr="+f.year+"&datum=2027-03-02", nil, &f.team).Expect(t, 200).JSON(t)
 	if len(tue["teilnehmer"].([]any)) != 0 {
 		t.Fatal("tuesday not empty")
 	}
-	week := f.env.Do("GET", "/api/v1/intern/mittag/essen?schuljahr="+f.year+"&woche=2027-03-03", nil, &f.team).Expect(t, 200).JSON(t)
+	week := f.env.Do("GET", "/api/v1/internal/lunch/meals?schuljahr="+f.year+"&woche=2027-03-03", nil, &f.team).Expect(t, 200).JSON(t)
 	if len(week["tage"].([]any)) != 5 || week["woche"] != "2027-03-01" {
 		t.Fatal(week)
 	}
-	f.env.Do("GET", "/api/v1/intern/mittag/export/essen.xlsx?schuljahr="+f.year+"&woche=2027-03-01", nil, &f.team).Expect(t, 200)
-	f.env.Do("GET", "/api/v1/intern/mittag/export/anmeldungen.xlsx?schuljahr="+f.year, nil, &f.team).Expect(t, 403)
-	f.env.Do("GET", "/api/v1/intern/mittag/export/anmeldungen.xlsx?schuljahr="+f.year, nil, &f.lead).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/lunch/export/meals.xlsx?schuljahr="+f.year+"&woche=2027-03-01", nil, &f.team).Expect(t, 200)
+	f.env.Do("GET", "/api/v1/internal/lunch/export/registrations.xlsx?schuljahr="+f.year, nil, &f.team).Expect(t, 403)
+	f.env.Do("GET", "/api/v1/internal/lunch/export/registrations.xlsx?schuljahr="+f.year, nil, &f.lead).Expect(t, 200)
 }
 
 func TestLunchValidation(t *testing.T) {
@@ -103,11 +103,11 @@ func TestLunchPlanChangeKeepsHistory(t *testing.T) {
 	f := setupLunch(t)
 	id := f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "vegetarisch"}})
 	newPlan := map[string]any{"gueltig_ab": "2027-03-08", "wochenplan": map[string]map[string]string{"tu": {"ende": "14:00", "essen": "kein"}}}
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/plaene", newPlan, &f.team).Expect(t, 201)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/plaene", newPlan, &f.team).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/plans", newPlan, &f.team).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/plans", newPlan, &f.team).Expect(t, 409)
 
 	day := func(d string) int {
-		r := f.env.Do("GET", "/api/v1/intern/mittag/tagesliste?schuljahr="+f.year+"&datum="+d, nil, &f.team).Expect(t, 200).JSON(t)
+		r := f.env.Do("GET", "/api/v1/internal/lunch/day-list?schuljahr="+f.year+"&datum="+d, nil, &f.team).Expect(t, 200).JSON(t)
 		return len(r["teilnehmer"].([]any))
 	}
 	if day("2027-03-01") != 1 || day("2027-03-08") != 0 || day("2027-03-09") != 1 {
@@ -117,14 +117,14 @@ func TestLunchPlanChangeKeepsHistory(t *testing.T) {
 	f.env.Now = now.Add(48 * time.Hour)
 	f.team, f.lead = f.env.Login("team3", team), f.env.Login("leitung3", lead)
 	past := map[string]any{"gueltig_ab": "2027-03-02", "wochenplan": map[string]map[string]string{"we": {"ende": "14:00", "essen": "kein"}}}
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/plaene", past, &f.team).Expect(t, 422)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/plaene", past, &f.lead).Expect(t, 201)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/plans", past, &f.team).Expect(t, 422)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/plans", past, &f.lead).Expect(t, 201)
 	if day("2027-03-02") != 0 || day("2027-03-03") != 1 {
 		t.Fatal("past plan not applied")
 	}
 
 	// End: after the last day the child is gone, earlier days stay.
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+id+"/beenden", map[string]string{"letzter_tag": "2027-03-09"}, &f.team).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+id+"/end", map[string]string{"letzter_tag": "2027-03-09"}, &f.team).Expect(t, 204)
 	if day("2027-03-09") != 1 || day("2027-03-16") != 0 {
 		t.Fatal("end not applied")
 	}
@@ -133,17 +133,17 @@ func TestLunchPlanChangeKeepsHistory(t *testing.T) {
 func TestLunchTeamCannotDecide(t *testing.T) {
 	f := setupLunch(t)
 	r := f.env.Do("POST", "/api/v1/mittag/2026-27/anmeldungen", registration(key(1), "A", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}}), nil).Expect(t, 201).JSON(t)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/uebernehmen", nil, &f.team).Expect(t, 403)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/ablehnen", nil, &f.lead).Expect(t, 204)
-	f.env.Do("POST", "/api/v1/intern/mittag/anmeldungen/"+r["id"].(string)+"/uebernehmen", nil, &f.lead).Expect(t, 409)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+r["id"].(string)+"/accept", nil, &f.team).Expect(t, 403)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+r["id"].(string)+"/reject", nil, &f.lead).Expect(t, 204)
+	f.env.Do("POST", "/api/v1/internal/lunch/registrations/"+r["id"].(string)+"/accept", nil, &f.lead).Expect(t, 409)
 }
 
 // A reminder goes out once per deadline, holds only the general link and reaches only the audience.
 func TestDeadlineReminder(t *testing.T) {
 	f := setupLunch(t)
 	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}})
-	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:x", "tage_vorher": 3}}, &f.lead).Expect(t, 422)
-	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:x", "tage_vorher": 3}}, &f.lead).Expect(t, 422)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
 	if _, err := f.env.S.Outbox.Run(f.env.App); err != nil { // confirmations of the registration
 		t.Fatal(err)
 	}
@@ -177,23 +177,23 @@ func TestDeadlineReminder(t *testing.T) {
 func TestReminderSkipsBrokenAudience(t *testing.T) {
 	f := setupLunch(t)
 	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "kein"}})
-	p := f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume", map[string]any{"kennung": "aaa", "bezeichnung": "Ostern",
+	p := f.env.Do("POST", "/api/v1/internal/holiday/periods", map[string]any{"kennung": "aaa", "bezeichnung": "Ostern",
 		"anmeldung_von": now.Add(-time.Hour), "anmeldung_bis": now.Add(240 * time.Hour)}, &f.lead).Expect(t, 201).JSON(t)
 	pid := p["id"].(string)
-	f.env.Do("PUT", "/api/v1/intern/betrieb/fristen/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
-	f.env.Do("PUT", "/api/v1/intern/ferien/zeitraeume/"+pid+"/tage", []map[string]any{{"datum": "2027-03-29", "kapazitaet": 5}}, &f.lead).Expect(t, 200)
-	f.env.Do("POST", "/api/v1/intern/ferien/zeitraeume/"+pid+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
-	day := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)["tage"].([]any)[0].(map[string]any)["id"].(string)
+	f.env.Do("PUT", "/api/v1/internal/ops/retention/holiday_bookings", map[string]any{"tage": 90, "beschlossen_am": "2027-01-10"}, &f.lead).Expect(t, 204)
+	f.env.Do("PUT", "/api/v1/internal/holiday/periods/"+pid+"/days", []map[string]any{{"datum": "2027-03-29", "kapazitaet": 5}}, &f.lead).Expect(t, 200)
+	f.env.Do("POST", "/api/v1/internal/holiday/periods/"+pid+"/status", map[string]string{"status": "offen"}, &f.lead).Expect(t, 200)
+	day := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)["tage"].([]any)[0].(map[string]any)["id"].(string)
 	// School years run first, so the broken one is the school year.
-	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "ferientag:" + day, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
-	f.env.Do("PATCH", "/api/v1/intern/ferien/zeitraeume/"+pid, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
-	f.env.Do("PUT", "/api/v1/intern/ferien/zeitraeume/"+pid+"/tage", []map[string]any{}, &f.lead).Expect(t, 200) // the audience day is gone
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"erinnerung": map[string]any{"zielgruppe": "ferientag:" + day, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	f.env.Do("PATCH", "/api/v1/internal/holiday/periods/"+pid, map[string]any{"erinnerung": map[string]any{"zielgruppe": "mittag:" + f.year, "tage_vorher": 3}}, &f.lead).Expect(t, 200)
+	f.env.Do("PUT", "/api/v1/internal/holiday/periods/"+pid+"/days", []map[string]any{}, &f.lead).Expect(t, 200) // the audience day is gone
 	f.env.Now = now.Add(8 * 24 * time.Hour)
 	f.lead = f.env.Login("leitung", lead)
 	if err := care.SendReminders(f.env.S, clock.Today(f.env.Clock())); err == nil {
 		t.Fatal("broken audience not reported")
 	}
-	h := f.env.Do("GET", "/api/v1/intern/ferien/zeitraeume/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)
+	h := f.env.Do("GET", "/api/v1/internal/holiday/periods/"+pid, nil, &f.lead).Expect(t, 200).JSON(t)
 	if h["erinnerung"].(map[string]any)["gesendet_fuer"] == "" {
 		t.Fatal("holiday reminder blocked", h["erinnerung"])
 	}
@@ -203,16 +203,16 @@ func TestReminderSkipsBrokenAudience(t *testing.T) {
 func TestClosedDay(t *testing.T) {
 	f := setupLunch(t)
 	f.register(t, key(1), "Anna", map[string]map[string]string{"mo": {"ende": "14:00", "essen": "vegetarisch"}, "we": {"ende": "14:00", "essen": "vegetarisch"}})
-	f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"schliesstage": []string{"2027-02-30"}}, &f.lead).Expect(t, 422)
-	y := f.env.Do("PATCH", "/api/v1/intern/mittag/schuljahre/"+f.year, map[string]any{"schliesstage": []string{"2027-03-03", "2027-03-03"}}, &f.lead).Expect(t, 200).JSON(t)
+	f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"schliesstage": []string{"2027-02-30"}}, &f.lead).Expect(t, 422)
+	y := f.env.Do("PATCH", "/api/v1/internal/lunch/school-years/"+f.year, map[string]any{"schliesstage": []string{"2027-03-03", "2027-03-03"}}, &f.lead).Expect(t, 200).JSON(t)
 	if len(y["schliesstage"].([]any)) != 1 {
 		t.Fatal(y["schliesstage"])
 	}
-	day := f.env.Do("GET", "/api/v1/intern/mittag/tagesliste?schuljahr="+f.year+"&datum=2027-03-03", nil, &f.team).Expect(t, 200).JSON(t)
+	day := f.env.Do("GET", "/api/v1/internal/lunch/day-list?schuljahr="+f.year+"&datum=2027-03-03", nil, &f.team).Expect(t, 200).JSON(t)
 	if len(day["teilnehmer"].([]any)) != 0 || day["essen"].(map[string]any)["geschlossen"] != true {
 		t.Fatal(day)
 	}
-	week := f.env.Do("GET", "/api/v1/intern/mittag/essen?schuljahr="+f.year+"&woche=2027-03-01", nil, &f.team).Expect(t, 200).JSON(t)
+	week := f.env.Do("GET", "/api/v1/internal/lunch/meals?schuljahr="+f.year+"&woche=2027-03-01", nil, &f.team).Expect(t, 200).JSON(t)
 	days := week["tage"].([]any)
 	if days[0].(map[string]any)["gesamt"].(float64) != 1 || days[2].(map[string]any)["gesamt"].(float64) != 0 {
 		t.Fatal(days)

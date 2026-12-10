@@ -50,7 +50,7 @@ func BlockBuiltin() *hook.Handler[*core.RequestEvent] {
 	}
 }
 
-// UI serves the embedded files. Paths below /intern/ without a file get intern/index.html, all others index.html.
+// UI serves the embedded files. Paths below /internal/ without a file get intern/index.html, all others index.html.
 func UI(files fs.FS) func(e *core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		p := strings.TrimPrefix(path.Clean("/"+e.Request.PathValue("path")), "/")
@@ -66,7 +66,7 @@ func UI(files fs.FS) func(e *core.RequestEvent) error {
 			}
 		}
 		page := "index.html"
-		if p == "intern" || strings.HasPrefix(p, "intern/") {
+		if p == "internal" || strings.HasPrefix(p, "internal/") {
 			page = "intern/index.html"
 		}
 		e.Response.Header().Set("Cache-Control", "no-cache")

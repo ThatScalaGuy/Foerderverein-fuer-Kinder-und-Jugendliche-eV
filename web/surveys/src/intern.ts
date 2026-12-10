@@ -31,18 +31,18 @@ const val = (e: Event) => (e.target as HTMLInputElement).value
 class AbList extends Page {
   list: Survey[] = []
   async load() {
-    this.list = await api.get<Survey[]>('/intern/abfragen')
+    this.list = await api.get<Survey[]>('/internal/surveys')
   }
   hasData() {
     return this.list.length > 0
   }
   view() {
     return html`<h1>Umfragen</h1>
-      <p class="buttons"><a class="button primary" href="/intern/neu">Neue Umfrage</a></p>
+      <p class="buttons"><a class="button primary" href="/internal/new">Neue Umfrage</a></p>
       <div class="table-frame"><table><thead><tr><th>Titel</th><th>Status</th><th>Frist</th><th>Antworten</th></tr></thead><tbody>
         ${this.list.length === 0
           ? html`<tr><td colspan="4">Noch keine Umfrage.</td></tr>`
-          : this.list.map((s) => html`<tr><td><a href=${`/intern/umfragen/${s.id}`}>${s.titel}</a></td><td>${statusLabel[s.status]}</td>
+          : this.list.map((s) => html`<tr><td><a href=${`/internal/surveys/${s.id}`}>${s.titel}</a></td><td>${statusLabel[s.status]}</td>
               <td>${s.frist ? instant(s.frist) : ''}</td><td>${s.antworten}</td></tr>`)}
       </tbody></table></div>
       <p class="hint">Den Link einer offenen Umfrage verschicken Mitgliederverwaltung oder Betreuung als Rundmail an ihre eigene Gruppe. Dieser Dienst kennt keine Empfänger.</p>`
@@ -61,7 +61,7 @@ class AbEditor extends Page {
       if (!this.fields.length) this.fields = [{ art: 'auswahl', beschriftung: '', pflicht: true, werte: [], werteText: '' }]
       return
     }
-    const s = (this.s = await api.get<Survey>(`/intern/abfragen/${this.sid}`))
+    const s = (this.s = await api.get<Survey>(`/internal/surveys/${this.sid}`))
     this.f = { kennung: s.kennung, titel: s.titel, einleitung: s.einleitung, frist: localInput(s.frist) }
     this.fields = s.felder.map((x) => ({ ...x, werteText: (x.werte ?? []).join('\n') }))
   }
@@ -76,9 +76,9 @@ class AbEditor extends Page {
   }
   private save() {
     return this.act(async () => {
-      if (this.s) return api.patch(`/intern/abfragen/${this.s.id}`, this.body())
-      const s = await api.post<Survey>('/intern/abfragen', this.body())
-      navigate(`/intern/umfragen/${s.id}`)
+      if (this.s) return api.patch(`/internal/surveys/${this.s.id}`, this.body())
+      const s = await api.post<Survey>('/internal/surveys', this.body())
+      navigate(`/internal/surveys/${s.id}`)
     }, 'Gespeichert.', !!this.s)
   }
   private move(i: number, d: number) {
@@ -94,17 +94,17 @@ class AbEditor extends Page {
     return html`<h1>${s ? s.titel : 'Neue Umfrage'}</h1>
       ${s
         ? html`<p>Status: <strong>${statusLabel[s.status]}</strong> · Fassung ${s.fassung} · ${s.antworten} Antworten
-            · <a href=${`/intern/umfragen/${s.id}/auswertung`}>Auswertung</a></p>
+            · <a href=${`/internal/surveys/${s.id}/evaluation`}>Auswertung</a></p>
           ${s.status !== 'entwurf' ? html`<p>Link zum Verschicken: <code>${s.link}</code></p>` : nothing}
           <p class="buttons">
-            ${s.status !== 'offen' ? html`<button type="button" @click=${() => this.act(() => api.post(`/intern/abfragen/${s.id}/status`, { status: 'offen' }), 'Geöffnet.')}>Öffnen</button>` : nothing}
-            ${s.status === 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.') && this.act(() => api.post(`/intern/abfragen/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
-            ${s.status !== 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.') && this.act(async () => { await api.del(`/intern/abfragen/${s.id}`); navigate('/intern/') }, '', false)}>Löschen</button>` : nothing}
+            ${s.status !== 'offen' ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'offen' }), 'Geöffnet.')}>Öffnen</button>` : nothing}
+            ${s.status === 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage jetzt beenden? Danach sind keine Antworten mehr möglich.') && this.act(() => api.post(`/internal/surveys/${s.id}/status`, { status: 'geschlossen' }), 'Beendet.')}>Beenden</button>` : nothing}
+            ${s.status !== 'offen' ? html`<button type="button" @click=${() => confirm('Umfrage mit allen Antworten löschen? Das lässt sich nicht rückgängig machen.') && this.act(async () => { await api.del(`/internal/surveys/${s.id}`); navigate('/internal/') }, '', false)}>Löschen</button>` : nothing}
           </p>`
         : nothing}
       ${closed
         ? html`<p>Beendete Umfragen werden nach der Löschfrist mit allen Antworten gelöscht. Zum erneuten Öffnen zuerst eine neue Frist setzen.</p>
-          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/abfragen/${s!.id}`, { frist: fromLocalInput(this.f.frist) ?? '' }), 'Frist gespeichert.') }}>
+          <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/surveys/${s!.id}`, { frist: fromLocalInput(this.f.frist) ?? '' }), 'Frist gespeichert.') }}>
             <fv-feld label="Antworten bis" type="datetime-local" .value=${this.f.frist} .error=${this.fe('frist')} @input=${set('frist')}></fv-feld>
             <p class="buttons"><button class="primary" ?disabled=${this.busy}>Frist speichern</button></p>
           </form>`
@@ -150,7 +150,7 @@ class AbResults extends Page {
   declare sid: string
   d: { erstellt: string; titel: string; fassungen: { fassung: number; antworten: number; ergebnisse: Result[] }[] } | null = null
   async load() {
-    this.d = await api.get(`/intern/abfragen/${this.sid}/auswertung`)
+    this.d = await api.get(`/internal/surveys/${this.sid}/evaluation`)
   }
   hasData() {
     return !!this.d
@@ -166,8 +166,8 @@ class AbResults extends Page {
           ${r.texte?.length ? html`<ul>${r.texte.map((t) => html`<li>${t}</li>`)}</ul>` : nothing}`)}`)}
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/intern/abfragen/${this.sid}/export.xlsx`}>Export (.xlsx)</a>
-        <a href=${`/intern/umfragen/${this.sid}`}>Zurück zur Umfrage</a>
+        <a class="button" download href=${`/api/v1/internal/surveys/${this.sid}/export.xlsx`}>Export (.xlsx)</a>
+        <a href=${`/internal/surveys/${this.sid}`}>Zurück zur Umfrage</a>
       </p>`
   }
 }
@@ -178,15 +178,15 @@ defineOps()
 void startIntern(
   'Umfragen',
   [
-    { href: '/intern/', label: 'Umfragen' },
-    { href: '/intern/texte', label: 'Texte' },
-    { href: '/intern/betrieb', label: 'Betrieb' },
+    { href: '/internal/', label: 'Umfragen' },
+    { href: '/internal/texts', label: 'Texte' },
+    { href: '/internal/ops', label: 'Betrieb' },
   ],
   [
-    { path: '/intern', render: () => html`<ab-liste></ab-liste>` },
-    { path: '/intern/neu', render: () => html`<ab-editor></ab-editor>` },
-    { path: '/intern/umfragen/:id', render: (p) => html`<ab-editor .sid=${p.id}></ab-editor>` },
-    { path: '/intern/umfragen/:id/auswertung', render: (p) => html`<ab-auswertung .sid=${p.id}></ab-auswertung>` },
+    { path: '/internal', render: () => html`<ab-liste></ab-liste>` },
+    { path: '/internal/new', render: () => html`<ab-editor></ab-editor>` },
+    { path: '/internal/surveys/:id', render: (p) => html`<ab-editor .sid=${p.id}></ab-editor>` },
+    { path: '/internal/surveys/:id/evaluation', render: (p) => html`<ab-auswertung .sid=${p.id}></ab-auswertung>` },
     ...opsRoutes(false, true),
   ],
   [EDITOR],

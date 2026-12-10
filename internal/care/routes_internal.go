@@ -254,7 +254,7 @@ func filename(base string) string { return url.PathEscape(base) + ".xlsx" }
 func registerInternal(s *app.Service, in *auth.Internal) {
 	d := func() *Domain { return domainOf(s) }
 
-	in.GET("/heute", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/today", team, func(e *core.RequestEvent, p *access.Person) error {
 		today := clock.Today(s.Clock)
 		out := map[string]any{"datum": today}
 		years, err := s.App.FindRecordsByFilter("school_years", "status != 'archived' && status != 'draft' && starts_on <= {:t} && ends_on >= {:t}", "-starts_on", 1, 0, dbx.Params{"t": today})
@@ -297,7 +297,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 	})
 
 	// --- lunch: school years
-	in.GET("/mittag/schuljahre", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/school-years", team, func(e *core.RequestEvent, p *access.Person) error {
 		recs, err := s.App.FindRecordsByFilter("school_years", "id != ''", "-starts_on", 0, 0)
 		if err != nil {
 			return err
@@ -310,32 +310,32 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, out)
 	})
-	in.POST("/mittag/schuljahre", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/lunch/school-years", lead, func(e *core.RequestEvent, p *access.Person) error {
 		col, _ := s.App.FindCachedCollectionByNameOrId("school_years")
 		return savePeriod(s, e, p, "school_years", core.NewRecord(col), true)
 	})
-	in.GET("/mittag/schuljahre/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/school-years/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return e.JSON(200, yearJSON(y))
 	})
-	in.PATCH("/mittag/schuljahre/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/lunch/school-years/{id}", lead, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return savePeriod(s, e, p, "school_years", y, true)
 	})
-	in.POST("/mittag/schuljahre/{id}/status", lead, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/lunch/school-years/{id}/status", lead, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
 		}
 		return setStatus(s, e, p, y, DataLunch)
 	})
-	in.GET("/mittag/schuljahre/{id}/anmeldungen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/school-years/{id}/registrations", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -346,7 +346,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, rows)
 	})
-	in.POST("/mittag/schuljahre/{id}/anmeldungen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/lunch/school-years/{id}/registrations", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, err := yearFor(s, e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -374,7 +374,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return r, y, nil
 	}
-	in.GET("/mittag/anmeldungen/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/registrations/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, y, err := regFor(e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -391,7 +391,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		m["plaene"] = ps
 		return e.JSON(200, m)
 	})
-	in.PATCH("/mittag/anmeldungen/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.PATCH("/lunch/registrations/{id}", team, func(e *core.RequestEvent, p *access.Person) error {
 		r, y, err := regFor(e.Request.PathValue("id"), p)
 		if err != nil {
 			return err
@@ -412,9 +412,9 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 			return e.NoContent(204)
 		}
 	}
-	in.POST("/mittag/anmeldungen/{id}/uebernehmen", lead, decide(true))
-	in.POST("/mittag/anmeldungen/{id}/ablehnen", lead, decide(false))
-	in.POST("/mittag/anmeldungen/{id}/plaene", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/lunch/registrations/{id}/accept", lead, decide(true))
+	in.POST("/lunch/registrations/{id}/reject", lead, decide(false))
+	in.POST("/lunch/registrations/{id}/plans", team, func(e *core.RequestEvent, p *access.Person) error {
 		if _, _, err := regFor(e.Request.PathValue("id"), p); err != nil {
 			return err
 		}
@@ -430,7 +430,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.NoContent(201)
 	})
-	in.POST("/mittag/anmeldungen/{id}/beenden", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.POST("/lunch/registrations/{id}/end", team, func(e *core.RequestEvent, p *access.Person) error {
 		if _, _, err := regFor(e.Request.PathValue("id"), p); err != nil {
 			return err
 		}
@@ -465,7 +465,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return y, date, nil
 	}
-	in.GET("/mittag/tagesliste", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/day-list", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, date, err := listYear(e, p)
 		if err != nil {
 			return err
@@ -480,7 +480,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, map[string]any{"datum": date, "erstellt": s.Clock().UTC(), "teilnehmer": list, "essen": meals})
 	})
-	in.GET("/mittag/essen", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/meals", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, date, err := listYear(e, p)
 		if err != nil {
 			return err
@@ -498,14 +498,14 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 		}
 		return e.JSON(200, map[string]any{"erstellt": s.Clock().UTC(), "tage": []lunch.Meals{m}})
 	})
-	in.GET("/mittag/export/{liste}", team, func(e *core.RequestEvent, p *access.Person) error {
+	in.GET("/lunch/export/{liste}", team, func(e *core.RequestEvent, p *access.Person) error {
 		y, date, err := listYear(e, p)
 		if err != nil {
 			return err
 		}
 		stamp := "Stand " + s.Clock().In(clock.Berlin).Format("02.01.2006 15:04")
 		switch e.Request.PathValue("liste") {
-		case "tagesliste.xlsx":
+		case "day-list.xlsx":
 			list, err := lunch.DayList(s.App, y.Id, date)
 			if err != nil {
 				return err
@@ -517,7 +517,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 			rows = append(rows, []any{}, []any{stamp})
 			_ = audit.Log(s.App, p, "export_tagesliste", "school_years", y.Id)
 			return xlsx.Send(e, "mittag-tagesliste-"+date+".xlsx", "Tagesliste", []string{"Ende", "Nachname", "Vorname", "Klasse", "Essen", "Telefon"}, rows)
-		case "essen.xlsx":
+		case "meals.xlsx":
 			week, err := lunch.WeekMeals(s.App, y.Id, date)
 			if err != nil {
 				return err
@@ -529,7 +529,7 @@ func registerInternal(s *app.Service, in *auth.Internal) {
 			rows = append(rows, []any{}, []any{stamp})
 			_ = audit.Log(s.App, p, "export_essen", "school_years", y.Id)
 			return xlsx.Send(e, "mittag-essen-"+clock.Monday(date)+".xlsx", "Essen", []string{"Datum", "vegetarisch", "nicht vegetarisch", "gesamt"}, rows)
-		case "anmeldungen.xlsx":
+		case "registrations.xlsx":
 			if !p.Has(RoleLead) {
 				return web.Forbidden()
 			}

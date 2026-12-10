@@ -1,4 +1,4 @@
-// A small router on the History API. Patterns use ":name" parts, e.g. "/intern/ordner/:id".
+// A small router on the History API. Patterns use ":name" parts, e.g. "/internal/folders/:id".
 
 import type { TemplateResult } from 'lit'
 
@@ -58,9 +58,9 @@ document.addEventListener('click', (ev) => {
   const a = ev.composedPath().find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement)
   if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return
   const p = a.pathname
-  if (p.startsWith('/api/') || p.startsWith('/anmelden') || p.startsWith('/abmelden')) return
+  if (p.startsWith('/api/') || p.startsWith('/auth/')) return
   // Public and internal pages are separate bundles: crossing needs a full load.
-  if (p.startsWith('/intern') !== location.pathname.startsWith('/intern')) return
+  if (p.startsWith('/internal') !== location.pathname.startsWith('/internal')) return
   ev.preventDefault()
   navigate(p + a.search)
 })

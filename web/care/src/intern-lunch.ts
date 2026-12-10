@@ -16,15 +16,15 @@ export class BtSchoolYears extends Page {
   years: Year[] = []
   form = { kennung: '', bezeichnung: '', beginn: '', ende: '' }
   async load() {
-    this.years = await api.get<Year[]>('/intern/mittag/schuljahre')
+    this.years = await api.get<Year[]>('/internal/lunch/school-years')
   }
   view() {
     return html`<h1>Mittagsbetreuung</h1>
       <fv-tabelle .columns=${[
-        { key: 'bezeichnung', label: 'Schuljahr', render: (y: Year) => html`<a href=${`/intern/mittag/${y.kennung}`}>${y.bezeichnung}</a>`, value: (y: Year) => y.bezeichnung },
+        { key: 'bezeichnung', label: 'Schuljahr', render: (y: Year) => html`<a href=${`/internal/lunch/${y.kennung}`}>${y.bezeichnung}</a>`, value: (y: Year) => y.bezeichnung },
         { key: 'beginn', label: 'Zeitraum', value: (y: Year) => `${day(y.beginn)} bis ${day(y.ende)}` },
         { key: 'status', label: 'Status', value: (y: Year) => statusLabel[y.status] ?? y.status },
-        { key: 'x', label: '', sort: false, render: (y: Year) => html`<a href=${`/intern/mittag/${y.kennung}/tag/${today()}`}>Tagesliste</a> · <a href=${`/intern/mittag/${y.kennung}/anmeldungen`}>Anmeldungen</a>` },
+        { key: 'x', label: '', sort: false, render: (y: Year) => html`<a href=${`/internal/lunch/${y.kennung}/day/${today()}`}>Tagesliste</a> · <a href=${`/internal/lunch/${y.kennung}/registrations`}>Anmeldungen</a>` },
       ] as Column<Year>[]} .rows=${this.years}></fv-tabelle>
       ${isLead()
         ? html`<h2>Neues Schuljahr</h2>
@@ -44,9 +44,9 @@ export class BtSchoolYears extends Page {
   private async create() {
     let slug = ''
     const ok = await this.act(async () => {
-      slug = (await api.post<Year>('/intern/mittag/schuljahre', this.form)).kennung
+      slug = (await api.post<Year>('/internal/lunch/school-years', this.form)).kennung
     }, '', false)
-    if (ok) navigate(`/intern/mittag/${slug}`)
+    if (ok) navigate(`/internal/lunch/${slug}`)
   }
 }
 
@@ -60,7 +60,7 @@ export class BtSchoolYear extends Page {
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
   async load() {
-    this.y = await api.get<Year>(`/intern/mittag/schuljahre/${this.slug}`)
+    this.y = await api.get<Year>(`/internal/lunch/school-years/${this.slug}`)
     const y = this.y
     this.reminder = { zielgruppe: y.erinnerung.zielgruppe, tage_vorher: y.erinnerung.tage_vorher || 3 }
     if (isLead()) this.groups = await loadGroups()
@@ -77,7 +77,7 @@ export class BtSchoolYear extends Page {
       const t = this.times[wd].split(/[ ,;]+/).map((s) => s.trim()).filter(Boolean)
       if (t.length) ends[wd] = t
     }
-    return this.act(() => api.patch(`/intern/mittag/schuljahre/${this.y!.id}`, {
+    return this.act(() => api.patch(`/internal/lunch/school-years/${this.y!.id}`, {
       bezeichnung: this.f.bezeichnung, beginn: this.f.beginn, ende: this.f.ende, hinweis: this.f.hinweis,
       anmeldung_von: fromLocalInput(this.f.von), anmeldung_bis: fromLocalInput(this.f.bis), zeiten_je_tag: ends, essenstage: [...this.mealDays], erinnerung: this.reminder,
       schliesstage: this.f.schliesstage.split(/[ ,;]+/).map((s) => s.trim()).filter(Boolean),
@@ -89,11 +89,11 @@ export class BtSchoolYear extends Page {
     const inp = (k: string) => (e: Event) => (this.f[k] = val(e))
     return html`<h1>${y.bezeichnung}</h1>
       <p>Status: <strong>${statusLabel[y.status]}</strong> · Anmeldung: ${windowText(y)} · <a href=${`/mittag/${y.kennung}`}>öffentliches Formular</a></p>
-      ${statusButtons(y.status, (to) => this.act(() => api.post(`/intern/mittag/schuljahre/${y.id}/status`, { status: to }), 'Status geändert.'))}
+      ${statusButtons(y.status, (to) => this.act(() => api.post(`/internal/lunch/school-years/${y.id}/status`, { status: to }), 'Status geändert.'))}
       <p class="buttons no-print">
-        <a class="button" href=${`/intern/mittag/${y.kennung}/anmeldungen`}>Anmeldungen</a>
-        <a class="button" href=${`/intern/mittag/${y.kennung}/tag/${today()}`}>Tagesliste</a>
-        <a class="button" href=${`/intern/mittag/${y.kennung}/essen/${today()}`}>Essensmengen</a>
+        <a class="button" href=${`/internal/lunch/${y.kennung}/registrations`}>Anmeldungen</a>
+        <a class="button" href=${`/internal/lunch/${y.kennung}/day/${today()}`}>Tagesliste</a>
+        <a class="button" href=${`/internal/lunch/${y.kennung}/meals/${today()}`}>Essensmengen</a>
       </p>
       ${lead
         ? html`<h2>Einstellungen</h2>
@@ -145,7 +145,7 @@ export class BtRegistrations extends Page {
   rows: RegRow[] = []
   filter = { kind: '', wochentag: '', ende: '', status: searchParam('status'), datum: today() }
   async load() {
-    this.rows = await api.get<RegRow[]>(`/intern/mittag/schuljahre/${this.slug}/anmeldungen${query(this.filter)}`)
+    this.rows = await api.get<RegRow[]>(`/internal/lunch/school-years/${this.slug}/registrations${query(this.filter)}`)
   }
   hasData() {
     return true
@@ -158,7 +158,7 @@ export class BtRegistrations extends Page {
     const planText = (r: RegRow) =>
       r.aktueller_plan ? weekdays.filter(([wd]) => r.aktueller_plan!.wochenplan[wd]).map(([wd, n]) => `${n.slice(0, 2)} ${r.aktueller_plan!.wochenplan[wd].ende}`).join(', ') : ''
     return html`<h1>Anmeldungen</h1>
-      <p class="no-print"><a href=${`/intern/mittag/${this.slug}`}>Schuljahr</a> · <a href=${`/intern/mittag/${this.slug}/anmeldungen/neu`}>Anmeldung erfassen</a></p>
+      <p class="no-print"><a href=${`/internal/lunch/${this.slug}`}>Schuljahr</a> · <a href=${`/internal/lunch/${this.slug}/registrations/new`}>Anmeldung erfassen</a></p>
       <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
         <fv-feld label="Kind" type="search" .value=${this.filter.kind} @change=${set('kind')}></fv-feld>
         <fv-auswahl label="Wochentag" .value=${this.filter.wochentag} .options=${[{ value: '', label: 'alle' }, ...weekdays.map(([v, l]) => ({ value: v, label: l }))]} @change=${set('wochentag')}></fv-auswahl>
@@ -168,7 +168,7 @@ export class BtRegistrations extends Page {
       </form>
       ${stamp()}
       <fv-tabelle .columns=${[
-        { key: 'nachname', label: 'Kind', render: (r: RegRow) => html`<a href=${`/intern/mittag/${this.slug}/anmeldungen/${r.id}`}>${r.nachname}, ${r.vorname}</a>`, value: (r: RegRow) => `${r.nachname} ${r.vorname}` },
+        { key: 'nachname', label: 'Kind', render: (r: RegRow) => html`<a href=${`/internal/lunch/${this.slug}/registrations/${r.id}`}>${r.nachname}, ${r.vorname}</a>`, value: (r: RegRow) => `${r.nachname} ${r.vorname}` },
         { key: 'klasse', label: 'Klasse' },
         { key: 'status', label: 'Status', value: (r: RegRow) => regStatus[r.status] ?? r.status },
         { key: 'beginn', label: 'Beginn', value: (r: RegRow) => day(r.beginn) },
@@ -178,7 +178,7 @@ export class BtRegistrations extends Page {
       ] as Column<RegRow>[]} .rows=${this.rows}></fv-tabelle>
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        ${isLead() ? html`<a class="button" href=${`/api/v1/intern/mittag/export/anmeldungen.xlsx${query({ schuljahr: this.slug, ...this.filter })}`} download>Export (.xlsx)</a>` : nothing}
+        ${isLead() ? html`<a class="button" href=${`/api/v1/internal/lunch/export/registrations.xlsx${query({ schuljahr: this.slug, ...this.filter })}`} download>Export (.xlsx)</a>` : nothing}
       </p>`
   }
 }
@@ -204,7 +204,7 @@ export class BtRegistration extends Page {
   validFrom = today()
   lastDay = today()
   async load() {
-    this.r = await api.get<RegDetail>(`/intern/mittag/anmeldungen/${this.rid}`)
+    this.r = await api.get<RegDetail>(`/internal/lunch/registrations/${this.rid}`)
   }
   hasData() {
     return !!this.r
@@ -214,27 +214,27 @@ export class BtRegistration extends Page {
     const y = r.schuljahr
     const writable = y.status !== 'archiviert'
     return html`<h1>${r.kind.vorname} ${r.kind.nachname}</h1>
-      <p><a href=${`/intern/mittag/${this.slug}/anmeldungen`}>Alle Anmeldungen</a> · ${y.bezeichnung}</p>
+      <p><a href=${`/internal/lunch/${this.slug}/registrations`}>Alle Anmeldungen</a> · ${y.bezeichnung}</p>
       <dl class="details"><dt>Status</dt><dd>${regStatus[r.status] ?? r.status}</dd><dt>Beginn</dt><dd>${day(r.beginn)}</dd>
         ${r.beendet_zum ? html`<dt>Letzter Tag</dt><dd>${day(r.beendet_zum)}</dd>` : nothing}
         <dt>Eingang</dt><dd>${instant(r.eingang)} (${r.quelle === 'team' ? 'Team' : 'Formular'})</dd></dl>
       ${entrySummary(r)}
       ${writable && r.status === 'eingegangen' && isLead()
-        ? html`<p class="buttons"><button class="primary" @click=${() => this.act(() => api.post(`/intern/mittag/anmeldungen/${r.id}/uebernehmen`), 'Übernommen. Die Familie erhält eine Mail.')}>Übernehmen</button>
-            <button @click=${() => this.act(() => api.post(`/intern/mittag/anmeldungen/${r.id}/ablehnen`), 'Abgelehnt.')}>Ablehnen</button></p>`
+        ? html`<p class="buttons"><button class="primary" @click=${() => this.act(() => api.post(`/internal/lunch/registrations/${r.id}/accept`), 'Übernommen. Die Familie erhält eine Mail.')}>Übernehmen</button>
+            <button @click=${() => this.act(() => api.post(`/internal/lunch/registrations/${r.id}/reject`), 'Abgelehnt.')}>Ablehnen</button></p>`
         : nothing}
       <h2>Wochenpläne</h2>
       ${r.plaene.map((p) => html`<h3>ab ${weekdayDay(p.gueltig_ab)}${p.erfasst_von ? ` (erfasst von ${p.erfasst_von})` : ''}</h3>${planSummary(p.wochenplan, y.essenstage)}`)}
       ${writable
         ? html`<details class="no-print"><summary>Plan ändern ab Datum</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/mittag/anmeldungen/${r.id}/plaene`, { gueltig_ab: this.validFrom, wochenplan: this.plan }), 'Neuer Plan gespeichert.') }}>
+            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/lunch/registrations/${r.id}/plans`, { gueltig_ab: this.validFrom, wochenplan: this.plan }), 'Neuer Plan gespeichert.') }}>
               <fv-feld label="Gültig ab" type="date" required .value=${this.validFrom} .error=${this.fe('gueltig_ab')} @input=${(e: Event) => (this.validFrom = val(e))}></fv-feld>
               <bt-wochenplan .plan=${this.plan} .endTimes=${y.zeiten_je_tag} .mealDays=${y.essenstage} .errors=${this.actionError?.fields ?? {}}></bt-wochenplan>
               <p class="buttons"><button class="primary" ?disabled=${this.busy}>Plan speichern</button></p>
             </form></details>
           ${r.status === 'uebernommen'
             ? html`<details class="no-print"><summary>Betreuung beenden</summary>
-                <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/intern/mittag/anmeldungen/${r.id}/beenden`, { letzter_tag: this.lastDay }), 'Ende gespeichert.') }}>
+                <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/lunch/registrations/${r.id}/end`, { letzter_tag: this.lastDay }), 'Ende gespeichert.') }}>
                   <fv-feld label="Letzter Betreuungstag" type="date" required .value=${this.lastDay} .error=${this.fe('letzter_tag')} @input=${(e: Event) => (this.lastDay = val(e))}></fv-feld>
                   <p class="buttons"><button ?disabled=${this.busy}>Beenden</button></p>
                 </form></details>`
@@ -242,7 +242,7 @@ export class BtRegistration extends Page {
           <details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = structuredClone({ kind: r.kind, kontakte: r.kontakte, bemerkung: r.bemerkung }); this.requestUpdate() } }}>
             <summary>Angaben korrigieren</summary>
             ${this.edit
-              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/intern/mittag/anmeldungen/${r.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
+              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/lunch/registrations/${r.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
                   <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
                   <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
                   <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
@@ -262,7 +262,7 @@ export class BtLunchEntry extends Page {
   start = ''
   key = crypto.randomUUID()
   async load() {
-    this.y = await api.get<Year>(`/intern/mittag/schuljahre/${this.slug}`)
+    this.y = await api.get<Year>(`/internal/lunch/school-years/${this.slug}`)
     this.start ||= this.y.beginn > today() ? this.y.beginn : today()
   }
   hasData() {
@@ -283,11 +283,11 @@ export class BtLunchEntry extends Page {
   private async save() {
     let id = ''
     const ok = await this.act(async () => {
-      id = (await api.post<{ id: string }>(`/intern/mittag/schuljahre/${this.y!.id}/anmeldungen`, {
+      id = (await api.post<{ id: string }>(`/internal/lunch/school-years/${this.y!.id}/registrations`, {
         vorgang: this.key, ...entryBody(this.entry), beginn: this.start, wochenplan: this.plan, datenschutz_fassung: 0,
       })).id
     }, '', false)
-    if (ok) navigate(`/intern/mittag/${this.slug}/anmeldungen/${id}`)
+    if (ok) navigate(`/internal/lunch/${this.slug}/registrations/${id}`)
   }
 }
 
@@ -315,14 +315,14 @@ export class BtDayList extends Page {
   declare date: string
   data: { datum: string; erstellt: string; teilnehmer: Participant[]; essen: Meals } | null = null
   async load() {
-    this.data = await api.get(`/intern/mittag/tagesliste${query({ schuljahr: this.slug, datum: this.date })}`)
+    this.data = await api.get(`/internal/lunch/day-list${query({ schuljahr: this.slug, datum: this.date })}`)
   }
   view() {
     const d = this.data!
     let lastEnd = ''
     return html`<h1>Mittagsbetreuung ${weekdayDay(d.datum)}</h1>
       <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Datum" type="date" .value=${d.datum} @change=${(e: Event) => navigate(`/intern/mittag/${this.slug}/tag/${val(e)}`)}></fv-feld>
+        <fv-feld label="Datum" type="date" .value=${d.datum} @change=${(e: Event) => navigate(`/internal/lunch/${this.slug}/day/${val(e)}`)}></fv-feld>
       </form>
       ${stamp(d.erstellt)}
       ${d.essen.geschlossen ? html`<fv-meldung kind="info">Schließtag: An diesem Tag findet keine Betreuung statt.</fv-meldung>` : nothing}
@@ -339,8 +339,8 @@ export class BtDayList extends Page {
       </table></div>
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/intern/mittag/export/tagesliste.xlsx${query({ schuljahr: this.slug, datum: d.datum })}`}>Export (.xlsx)</a>
-        <a class="button" href=${`/intern/mittag/${this.slug}/essen/${d.datum}`}>Essensmengen der Woche</a>
+        <a class="button" download href=${`/api/v1/internal/lunch/export/day-list.xlsx${query({ schuljahr: this.slug, datum: d.datum })}`}>Export (.xlsx)</a>
+        <a class="button" href=${`/internal/lunch/${this.slug}/meals/${d.datum}`}>Essensmengen der Woche</a>
       </p>`
   }
 }
@@ -351,14 +351,14 @@ export class BtMealList extends Page {
   declare date: string
   data: { woche: string; erstellt: string; tage: Meals[] } | null = null
   async load() {
-    this.data = await api.get(`/intern/mittag/essen${query({ schuljahr: this.slug, woche: this.date })}`)
+    this.data = await api.get(`/internal/lunch/meals${query({ schuljahr: this.slug, woche: this.date })}`)
   }
   view() {
     const d = this.data!
     const sum = d.tage.reduce((a, m) => ({ v: a.v + m.vegetarisch, n: a.n + m.nicht_vegetarisch }), { v: 0, n: 0 })
     return html`<h1>Essensmengen Woche ab ${day(d.woche)}</h1>
       <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Tag der Woche" type="date" .value=${this.date} @change=${(e: Event) => navigate(`/intern/mittag/${this.slug}/essen/${val(e)}`)}></fv-feld>
+        <fv-feld label="Tag der Woche" type="date" .value=${this.date} @change=${(e: Event) => navigate(`/internal/lunch/${this.slug}/meals/${val(e)}`)}></fv-feld>
       </form>
       ${stamp(d.erstellt)}
       <div class="table-frame"><table>
@@ -369,7 +369,7 @@ export class BtMealList extends Page {
       <p class="hint">Kinder mit „kein Essen“ zählen nicht. Die Liste enthält keine Namen.</p>
       <p class="buttons no-print">
         <button type="button" @click=${() => window.print()}>Drucken</button>
-        <a class="button" download href=${`/api/v1/intern/mittag/export/essen.xlsx${query({ schuljahr: this.slug, woche: d.woche })}`}>Export (.xlsx)</a>
+        <a class="button" download href=${`/api/v1/internal/lunch/export/meals.xlsx${query({ schuljahr: this.slug, woche: d.woche })}`}>Export (.xlsx)</a>
       </p>`
   }
 }
