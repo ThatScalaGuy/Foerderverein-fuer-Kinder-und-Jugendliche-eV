@@ -32,7 +32,30 @@ test('survey evaluation shows counts per version', async ({ page }) => {
   })
   await page.goto('/internal/surveys/s1/evaluation')
   await expect(page.getByRole('heading', { name: 'Fassung 1: 2 Antworten' })).toBeVisible()
-  await expect(page.getByText('Samstag: 1')).toBeVisible()
+  await expect(page.locator('.bar-row').filter({ hasText: 'Samstag' })).toContainText('1 (50 %)')
+  await expect(page.locator('.bar-row').filter({ hasText: 'Samstag' }).locator('.bar > span')).toHaveCSS('width', /px$/)
+})
+
+const survey = (id: string, titel: string, status: string, antworten = 0) => ({ id, kennung: id, titel, einleitung: '', status, fassung: 1, felder: [], antworten })
+
+test('survey list: evaluation in 1 click, chips filter by status, link is copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await mockApi(page, {
+    'GET /internal/me': editor,
+    'GET /internal/surveys': [survey('fest', 'Sommerfest', 'offen', 2), survey('basar', 'Basar', 'entwurf')],
+    'GET /internal/surveys/fest/evaluation': { erstellt: '2027-03-01T08:00:00Z', titel: 'Sommerfest', fassungen: [] },
+  })
+  await page.goto('/internal/')
+  await page.getByRole('radio', { name: /Entwurf/ }).check()
+  await expect(page.getByRole('row').filter({ hasText: 'Sommerfest' })).toHaveCount(0)
+  await expect(page).toHaveURL(/status=entwurf/)
+  await page.getByRole('radio', { name: /Alle/ }).check()
+  await page.getByRole('button', { name: 'Link kopieren Sommerfest' }).click()
+  await expect(page.getByText('Link kopiert.')).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/umfrage\/fest$/)
+  await page.getByRole('link', { name: 'Auswertung Sommerfest' }).click()
+  await expect(page).toHaveURL(/\/internal\/surveys\/fest\/evaluation$/)
+  await expect(page.getByRole('navigation', { name: 'Umfrage' }).getByRole('link', { name: 'Auswertung' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('a load error can be retried with one click', async ({ page }) => {

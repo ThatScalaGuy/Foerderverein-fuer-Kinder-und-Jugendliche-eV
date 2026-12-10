@@ -54,13 +54,33 @@ export function resolve(routes: Route[]): TemplateResult | null {
 }
 
 let focusPending = false
+let scrollBack: number | null = null
 
 export function navigate(to: string, replace = false): void {
   if (replace) history.replaceState(null, '', to)
-  else history.pushState(null, '', to)
+  else {
+    // The way back restores the scroll position of the list (see takeScroll).
+    history.replaceState({ ...(history.state ?? {}), scroll: window.scrollY }, '')
+    history.pushState(null, '', to)
+  }
   window.scrollTo(0, 0)
   focusPending = true
   listeners.forEach((l) => l())
+}
+
+/** setQuery writes list filters into the address without a new history entry and without a redraw. */
+export function setQuery(params: Record<string, string>): void {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
+  const s = q.toString()
+  history.replaceState(history.state, '', location.pathname + (s ? '?' + s : ''))
+}
+
+/** takeScroll returns the scroll position saved for this history entry once, after "back". */
+export function takeScroll(): number | null {
+  const y = scrollBack
+  scrollBack = null
+  return y
 }
 
 /** trackHeading keeps document.title at "h1 · service". After a page change the focus moves to the
@@ -94,6 +114,7 @@ export function searchParam(name: string): string {
 
 window.addEventListener('popstate', () => {
   focusPending = true
+  scrollBack = typeof history.state?.scroll === 'number' ? history.state.scroll : null
   listeners.forEach((l) => l())
 })
 

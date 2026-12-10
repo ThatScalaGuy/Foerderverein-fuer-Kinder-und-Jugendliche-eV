@@ -3,13 +3,16 @@
 import { html, nothing } from 'lit'
 import { api, query, ApiError } from '../../ui/src/api'
 import { Page, stamp } from '../../ui/src/page'
-import { instant, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
+import { instant, weekdayDay, localInput, fromLocalInput, addDays } from '../../ui/src/format'
 import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
 import { checkChoice, type Day } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Holiday, type DayInfo } from './common'
+import { keyed } from 'lit/directives/keyed.js'
+import { crumbs, toolbar, searchField, filterChips, queryState, writeQuery, debounce, badge } from '../../ui/src/list'
+import { childMatch, periodTabs, periodBadge } from './common'
 
 const placeStatus: Record<string, string> = { belegt: 'belegt', storniert: 'storniert', warteliste: 'Warteliste' }
 
@@ -19,24 +22,30 @@ export class BtPeriods extends Page {
   async load() {
     this.list = await api.get<Holiday[]>('/internal/holiday/periods')
   }
+  hasData() {
+    return this.list.length > 0
+  }
+  formKey = 0
+  private openCreate() {
+    this.form = { kennung: '', bezeichnung: '' }
+    this.formKey++
+    this.openDialog('neu')
+  }
   view() {
-    return html`<h1>Ferienbetreuung</h1>
-      <fv-tabelle .columns=${[
-        { key: 'bezeichnung', label: 'Zeitraum', render: (p: Holiday) => html`<a href=${`/internal/holiday/${p.kennung}`}>${p.bezeichnung}</a>`, value: (p: Holiday) => p.bezeichnung },
-        { key: 'tage', label: 'Tage', value: (p: Holiday) => p.tage.length ? `${weekdayDay(p.tage[0].datum)} bis ${weekdayDay(p.tage.at(-1)!.datum)}` : '' },
-        { key: 'status', label: 'Status', value: (p: Holiday) => statusLabel[p.status] ?? p.status },
-        { key: 'x', label: '', sort: false, render: (p: Holiday) => html`<a href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a> · <a href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a>` },
+    return html`<div class="page-head"><h1>Ferienbetreuung</h1>
+        ${isLead() ? html`<p class="buttons"><button type="button" class="primary" @click=${() => this.openCreate()}>Neuer Zeitraum</button></p>` : nothing}</div>
+      <fv-tabelle label="Ferienzeiträume" empty="Noch kein Zeitraum." .rowKey=${(p: Holiday) => p.id} .rowHref=${(p: Holiday) => `/internal/holiday/${p.kennung}`} .columns=${[
+        { key: 'bezeichnung', label: 'Zeitraum' },
+        { key: 'tage', label: 'Tage', value: (p: Holiday) => p.tage.length ? `${weekdayDay(p.tage[0].datum)} bis ${weekdayDay(p.tage.at(-1)!.datum)}` : 'noch keine Tage', sortValue: (p: Holiday) => p.tage[0]?.datum ?? '' },
+        { key: 'status', label: 'Status', render: (p: Holiday) => periodBadge(p.status), value: (p: Holiday) => statusLabel[p.status] ?? p.status },
+        { key: 'x', label: '', sort: false, render: (p: Holiday) => html`<span class="row-actions"><a href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a> <a href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a></span>` },
       ] as Column<Holiday>[]} .rows=${this.list}></fv-tabelle>
-      ${isLead()
-        ? html`<h2>Neuer Zeitraum</h2>
-          <form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
-            <div class="row">
-              <fv-feld label="Kennung" required hint="zum Beispiel ostern-2027" .error=${this.fe('kennung')} @input=${(e: Event) => (this.form.kennung = val(e))}></fv-feld>
-              <fv-feld label="Bezeichnung" required .error=${this.fe('bezeichnung')} @input=${(e: Event) => (this.form.bezeichnung = val(e))}></fv-feld>
-            </div>
-            <p class="buttons"><button class="primary" ?disabled=${this.busy}>Anlegen</button></p>
-          </form>`
-        : nothing}`
+      <fv-dialog id="neu" heading="Neuer Zeitraum">${keyed(this.formKey, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.create() }}>
+        <fv-feld label="Kennung" required hint="zum Beispiel ostern-2027. Teil des Links zum Formular." .error=${this.fe('kennung')} @input=${(e: Event) => (this.form.kennung = val(e))}></fv-feld>
+        <fv-feld label="Bezeichnung" required hint="zum Beispiel Osterferien 2027" .error=${this.fe('bezeichnung')} @input=${(e: Event) => (this.form.bezeichnung = val(e))}></fv-feld>
+        <p class="buttons"><button class="primary" ?disabled=${this.busy}>Zeitraum anlegen</button>
+          <button type="button" @click=${() => this.closeDialog('neu')}>Abbrechen</button></p>
+      </form>`)}</fv-dialog>`
   }
   private async create() {
     let slug = ''
@@ -64,6 +73,7 @@ export class BtPeriod extends Page {
   specs: DaySpec[] = []
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
+  gen = { von: '', bis: '', plaetze: '10', werktage: true }
   async load() {
     const p = (this.p = await api.get<Holiday>(`/internal/holiday/periods/${this.slug}`))
     this.reminder = { zielgruppe: p.erinnerung.zielgruppe, tage_vorher: p.erinnerung.tage_vorher || 3 }
@@ -79,18 +89,28 @@ export class BtPeriod extends Page {
   private times(s: string) {
     return s.split(/[ ,;]+/).map((x) => x.trim()).filter(Boolean)
   }
+  /** generate adds every day from von to bis that is not in the list yet. Nothing is saved until "Tage speichern". */
+  private generate() {
+    const { von, bis, plaetze, werktage } = this.gen
+    if (!von || !bis || bis < von) return
+    const have = new Set(this.specs.map((s) => s.datum))
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      const wd = new Date(d + 'T00:00:00Z').getUTCDay()
+      if (werktage && (wd === 0 || wd === 6)) continue
+      if (!have.has(d)) this.specs.push({ datum: d, kapazitaet: plaetze, zeiten: '' })
+    }
+    this.specs.sort((a, b) => (a.datum || '9').localeCompare(b.datum || '9'))
+    this.requestUpdate()
+  }
   view() {
     const p = this.p!
     const lead = isLead() && p.status !== 'archiviert'
     const inp = (k: string) => (e: Event) => (this.f[k] = val(e))
-    return html`<h1>${p.bezeichnung}</h1>
-      <p>Status: <strong>${statusLabel[p.status]}</strong> · Anmeldung: ${windowText(p)} · <a href=${`/ferien/${p.kennung}`}>öffentliches Formular</a></p>
-      ${statusButtons(p.status, (to) => this.act(() => api.post(`/internal/holiday/periods/${p.id}/status`, { status: to }), 'Status geändert.'))}
-      <p class="buttons no-print">
-        <a class="button" href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a>
-        <a class="button" href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a>
-        ${p.status !== 'archiviert' ? html`<a class="button" href=${`/internal/holiday/${p.kennung}/bookings/new`}>Buchung erfassen</a>` : nothing}
-      </p>
+    return html`${crumbs([{ label: 'Ferien', href: '/internal/holiday' }, { label: p.bezeichnung }])}
+      <div class="detail-head"><h1>${p.bezeichnung}</h1>${periodBadge(p.status)}
+        ${statusButtons(p.status, (to) => this.act(() => api.post(`/internal/holiday/periods/${p.id}/status`, { status: to }), 'Status geändert.'))}</div>
+      <p class="subtitle">Anmeldung: ${windowText(p)} · <a href=${`/ferien/${p.kennung}`}>öffentliches Formular</a></p>
+      ${periodTabs(p.kennung)}
       ${lead
         ? html`<h2>Einstellungen</h2>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/periods/${p.id}`, {
@@ -113,6 +133,16 @@ export class BtPeriod extends Page {
           </form>
           <h2>Tage und Kapazität</h2>
           <p class="hint">Eine Kapazität unter der aktuellen Belegung wird abgelehnt. Tage mit Buchungen lassen sich nicht entfernen.</p>
+          <fieldset class="no-print"><legend>Tage erzeugen</legend>
+            <div class="row">
+              <fv-feld label="Von" type="date" .value=${this.gen.von} @input=${(e: Event) => { this.gen.von = val(e); this.requestUpdate() }}></fv-feld>
+              <fv-feld label="Bis" type="date" .value=${this.gen.bis} @input=${(e: Event) => { this.gen.bis = val(e); this.requestUpdate() }}></fv-feld>
+              <fv-feld label="Plätze je Tag" type="number" min="0" .value=${this.gen.plaetze} @input=${(e: Event) => (this.gen.plaetze = val(e))}></fv-feld>
+            </div>
+            <label class="check"><input type="checkbox" .checked=${this.gen.werktage} @change=${(e: Event) => (this.gen.werktage = (e.target as HTMLInputElement).checked)} /><span>nur Montag bis Freitag</span></label>
+            <p class="buttons"><button type="button" ?disabled=${!this.gen.von || !this.gen.bis || this.gen.bis < this.gen.von} @click=${() => this.generate()}>Tage hinzufügen</button>
+              <span class="hint">Gespeichert wird erst mit „Tage speichern“.</span></p>
+          </fieldset>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.put(`/internal/holiday/periods/${p.id}/days`,
             this.specs.map((s) => ({ datum: s.datum, kapazitaet: Number(s.kapazitaet), zeiten: s.zeiten ? this.times(s.zeiten) : undefined }))), 'Tage gespeichert.') }}>
             <div class="table-frame"><table><thead><tr><th>Datum</th><th>Plätze</th><th>Abweichende Zeiten</th><th>Belegt</th><th></th></tr></thead><tbody>
@@ -125,7 +155,7 @@ export class BtPeriod extends Page {
                   <td>${info?.gebucht ?? 0}</td>
                   <td><button type="button" @click=${() => { this.specs.splice(i, 1); this.requestUpdate() }}>Entfernen</button></td></tr>`
               })}</tbody></table></div>
-            <p class="buttons"><button type="button" @click=${() => { this.specs.push({ datum: '', kapazitaet: '10', zeiten: '' }); this.requestUpdate() }}>Tag hinzufügen</button>
+            <p class="buttons"><button type="button" @click=${() => { this.specs.push({ datum: '', kapazitaet: '10', zeiten: '' }); this.requestUpdate() }}>Einzelnen Tag hinzufügen</button>
               <button class="primary" ?disabled=${this.busy}>Tage speichern</button></p>
           </form>`
         : html`<ul>${p.tage.map((d) => html`<li>${weekdayDay(d.datum)}: ${d.kapazitaet} Plätze</li>`)}</ul>`}`
@@ -177,59 +207,110 @@ interface BookingRow {
   unbestaetigt?: boolean
 }
 
+const bookingFilters: Record<string, (b: BookingRow) => boolean> = {
+  alle: () => true,
+  unbestaetigt: (b) => !!b.unbestaetigt,
+  doppelt: (b) => b.moegliche_doppelbuchung,
+  warteliste: (b) => b.plaetze.some((x) => x.status === 'warteliste'),
+}
+
 export class BtBookings extends Page {
   static properties = { slug: {} }
   declare slug: string
   p: Holiday | null = null
   rows: BookingRow[] = []
-  filter = { kind: '', tag: '', ende: '' }
+  defaults = { filter: 'alle', suche: '', sortierung: 'nachname', tag: '', ende: '' }
+  q = queryState(this.defaults)
+  more = !!(this.q.tag || this.q.ende)
   marked = new Set<string>()
+  private typed = debounce((v: string) => this.set({ suche: v }))
   async load() {
     ;[this.p, this.rows] = await Promise.all([
       api.get<Holiday>(`/internal/holiday/periods/${this.slug}`),
-      api.get<BookingRow[]>(`/internal/holiday/periods/${this.slug}/bookings${query(this.filter)}`),
+      api.get<BookingRow[]>(`/internal/holiday/periods/${this.slug}/bookings${query({ tag: this.q.tag, ende: this.q.ende })}`),
     ])
+    const ids = new Set(this.rows.map((r) => r.id))
+    for (const id of this.marked) if (!ids.has(id)) this.marked.delete(id)
   }
   hasData() {
     return !!this.p
   }
+  private set(change: Partial<typeof this.q>, server = false) {
+    Object.assign(this.q, change)
+    writeQuery(this.q, this.defaults)
+    // Bulk actions act only on rows the user can see.
+    const seen = new Set(this.shown().map((r) => r.id))
+    if ([...this.marked].some((id) => !seen.has(id))) this.marked = new Set([...this.marked].filter((id) => seen.has(id)))
+    if (server) void this.reload()
+    else this.requestUpdate()
+  }
+  private shown() {
+    const s = this.q.suche.trim().toLowerCase()
+    return this.rows.filter((b) => (bookingFilters[this.q.filter] ?? bookingFilters.alle)(b) && (childMatch(b, s) || b.buchungsnummer.toLowerCase().includes(s)))
+  }
+  private async cancelMarked() {
+    const n = this.marked.size
+    const ok = await confirmDialog({ title: 'Buchungen stornieren?', text: `${n} ${n === 1 ? 'Buchung' : 'Buchungen'} vollständig stornieren? Alle Tage werden frei, jede Familie erhält eine Mail.`, confirm: 'Buchungen stornieren', danger: true })
+    if (!ok) return
+    await this.act(async () => {
+      await api.post('/internal/holiday/bulk-cancel', { buchungen: [...this.marked] })
+      this.marked = new Set()
+    }, `${n} ${n === 1 ? 'Buchung' : 'Buchungen'} storniert. Die Familien erhalten eine Mail.`)
+  }
   view() {
     const p = this.p!
-    const set = (k: keyof typeof this.filter) => (e: Event) => {
-      this.filter[k] = val(e)
-      void this.reload()
-    }
+    const set = (k: 'tag' | 'ende') => (e: Event) => this.set({ [k]: val(e) }, true)
+    const rows = this.shown()
+    const lead = isLead()
+    const count = (k: string) => this.rows.filter(bookingFilters[k]).length
+    const filtered = this.q.suche || this.q.filter !== 'alle' || this.q.tag || this.q.ende
     const cols: Column<BookingRow>[] = [
-      ...(isLead() ? [{ key: 'm', label: '', sort: false, render: (b: BookingRow) => html`<input type="checkbox" aria-label="markieren" .checked=${this.marked.has(b.id)}
-          @change=${(e: Event) => { (e.target as HTMLInputElement).checked ? this.marked.add(b.id) : this.marked.delete(b.id); this.requestUpdate() }} />` }] : []),
-      { key: 'buchungsnummer', label: 'Nummer', render: (b) => html`<a href=${`/internal/holiday/${this.slug}/bookings/${b.id}`}>${b.buchungsnummer}</a>`, value: (b) => b.buchungsnummer },
-      { key: 'nachname', label: 'Kind', value: (b) => `${b.nachname}, ${b.vorname}`, render: (b) => html`${b.nachname}, ${b.vorname}${b.moegliche_doppelbuchung ? html` <strong class="full" title="gleiches Kind mehrfach gebucht">mögliche Doppelbuchung</strong>` : nothing}${b.unbestaetigt ? html` <em>noch nicht bestätigt</em>` : nothing}` },
+      { key: 'nachname', label: 'Kind', value: (b) => `${b.nachname}, ${b.vorname}` },
+      { key: 'buchungsnummer', label: 'Nummer' },
+      { key: 'hinweis', label: 'Hinweis', sort: false, render: (b) => html`${b.moegliche_doppelbuchung ? badge('doppelt', 'mögliche Doppelbuchung') : nothing} ${b.unbestaetigt ? badge('unbestaetigt', 'unbestätigt') : nothing}` },
       { key: 'klasse', label: 'Klasse' },
       { key: 'plaetze', label: 'Tage', value: (b) => b.plaetze.map((x) => `${weekdayDay(x.datum)} ${x.ende}${x.status !== 'belegt' ? ` (${placeStatus[x.status]})` : ''}`).join(', ') },
-      { key: 'kontakt', label: 'Kontakt', value: (b) => `${b.kontakt} ${b.telefon}` },
-      { key: 'quelle', label: 'Quelle', value: (b) => (b.quelle === 'team' ? 'Team' : 'Formular') },
-      { key: 'eingang', label: 'Eingang', value: (b) => instant(b.eingang) },
+      { key: 'kontakt', label: 'Kontakt', value: (b) => `${b.kontakt} ${b.telefon}`, priority: 3 },
+      { key: 'quelle', label: 'Quelle', value: (b) => (b.quelle === 'team' ? 'Team' : 'Formular'), priority: 3 },
+      { key: 'eingang', label: 'Eingang', value: (b) => instant(b.eingang), sortValue: (b) => b.eingang, priority: 3, numeric: true },
     ]
-    return html`<h1>Buchungen ${p.bezeichnung}</h1>
-      <p class="no-print"><a href=${`/internal/holiday/${this.slug}`}>Zeitraum</a> · <a href=${`/internal/holiday/${this.slug}/occupancy`}>Belegung</a> · <a href=${`/internal/holiday/${this.slug}/bookings/new`}>Buchung erfassen</a></p>
-      <form class="row no-print" @submit=${(e: Event) => e.preventDefault()}>
-        <fv-feld label="Kind" type="search" .value=${this.filter.kind} @change=${set('kind')}></fv-feld>
-        <fv-auswahl label="Tag" .value=${this.filter.tag} .options=${[{ value: '', label: 'alle' }, ...p.tage.map((d) => ({ value: d.id, label: weekdayDay(d.datum) }))]} @change=${set('tag')}></fv-auswahl>
-        <fv-auswahl label="Ende" .value=${this.filter.ende} .options=${[{ value: '', label: 'alle' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${set('ende')}></fv-auswahl>
-      </form>
+    return html`${crumbs([{ label: 'Ferien', href: '/internal/holiday' }, { label: p.bezeichnung, href: `/internal/holiday/${p.kennung}` }, { label: 'Buchungen' }])}
+      <div class="page-head"><h1>Buchungen</h1>
+        ${p.status !== 'archiviert' ? html`<p class="buttons"><a class="button primary" href=${`/internal/holiday/${this.slug}/bookings/new`}>Buchung erfassen</a></p>` : nothing}</div>
+      ${periodTabs(this.slug)}
+      ${toolbar(
+        html`${searchField('Kind oder Nummer', this.q.suche, (v) => this.typed(v))}
+          ${filterChips('Hinweis', 'filter', [
+            { value: 'alle', label: 'Alle', count: this.rows.length },
+            { value: 'unbestaetigt', label: 'Unbestätigt', count: count('unbestaetigt') },
+            { value: 'doppelt', label: 'Mögliche Doppelbuchung', count: count('doppelt') },
+            { value: 'warteliste', label: 'Warteliste', count: count('warteliste') },
+          ], this.q.filter, (v) => this.set({ filter: v }))}
+          <button type="button" class="link no-print" aria-expanded=${this.more ? 'true' : 'false'} @click=${() => { this.more = !this.more; this.requestUpdate() }}>Weitere Filter</button>
+          ${filtered ? html`<button type="button" class="link reset no-print" @click=${() => { this.more = false; this.set({ ...this.defaults, sortierung: this.q.sortierung }, true) }}>Filter zurücksetzen</button>` : nothing}`,
+        `${rows.length} ${rows.length === 1 ? 'Buchung' : 'Buchungen'}`,
+        html`<button type="button" class="no-print" @click=${() => window.print()}>Drucken</button>
+          ${lead ? html`<a class="button no-print" download href=${`/api/v1/internal/holiday/export/bookings.xlsx${query({ zeitraum: this.slug, kind: this.q.suche, tag: this.q.tag, ende: this.q.ende })}`}>Export (.xlsx)</a>` : nothing}`,
+      )}
+      ${this.more
+        ? html`<div class="more-filters no-print">
+            <fv-auswahl label="Tag" .value=${this.q.tag} .options=${[{ value: '', label: 'alle' }, ...p.tage.map((d) => ({ value: d.id, label: weekdayDay(d.datum) }))]} @change=${set('tag')}></fv-auswahl>
+            <fv-auswahl label="Abholung" .value=${this.q.ende} .options=${[{ value: '', label: 'alle' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${set('ende')}></fv-auswahl>
+          </div>`
+        : nothing}
       ${stamp()}
-      <fv-tabelle .columns=${cols} .rows=${this.rows}></fv-tabelle>
-      <p class="buttons no-print">
-        <button type="button" @click=${() => window.print()}>Drucken</button>
-        ${isLead()
-          ? html`<a class="button" download href=${`/api/v1/internal/holiday/export/bookings.xlsx${query({ zeitraum: this.slug, ...this.filter })}`}>Export (.xlsx)</a>
-              <button type="button" class="danger" ?disabled=${this.marked.size === 0 || this.busy}
-                @click=${async () => (await confirmDialog({ title: 'Buchungen stornieren?', text: `${this.marked.size} Buchungen vollständig stornieren? Alle Tage werden frei, jede Familie erhält eine Mail.`, confirm: 'Buchungen stornieren', danger: true })) && this.act(async () => {
-                  await api.post('/internal/holiday/bulk-cancel', { buchungen: [...this.marked] })
-                  this.marked.clear()
-                }, 'Markierte Buchungen storniert.')}>Markierte stornieren</button>`
-          : nothing}
-      </p>`
+      <fv-tabelle label="Buchungen" .sort=${this.q.sortierung} @sort=${(e: CustomEvent<string>) => this.set({ sortierung: e.detail })}
+        .rowKey=${(b: BookingRow) => b.id} .rowHref=${(b: BookingRow) => `/internal/holiday/${this.slug}/bookings/${b.id}`}
+        ?selectable=${lead} .selected=${this.marked} .rowLabel=${(b: BookingRow) => `${b.nachname}, ${b.vorname} auswählen`} @selection=${() => this.requestUpdate()}
+        .empty=${filtered ? html`Kein Treffer. <button type="button" class="link" @click=${() => this.set({ ...this.defaults }, true)}>Filter zurücksetzen</button>` : 'Noch keine Buchungen.'}
+        .columns=${cols} .rows=${rows}></fv-tabelle>
+      ${lead && this.marked.size
+        ? html`<div class="bulk-bar no-print" role="region" aria-label="Auswahl">
+            <strong>${this.marked.size} ausgewählt</strong>
+            <button type="button" class="danger" ?disabled=${this.busy} @click=${() => this.cancelMarked()}>Stornieren …</button>
+            <button type="button" class="link" @click=${() => { this.marked = new Set(); this.requestUpdate() }}>Auswahl aufheben</button>
+          </div>`
+        : nothing}`
   }
 }
 
@@ -249,6 +330,8 @@ export class BtBooking extends Page {
   b: BookingDetail | null = null
   edit: Entry | null = null
   move = { von: '', nach: '', ende: '' }
+  /** dlg renews a dialog form on each opening, so no old typed text stays in its fields. */
+  dlg = 0
   async load() {
     this.b = await api.get<BookingDetail>(`/internal/holiday/bookings/${this.bid}`)
   }
@@ -259,40 +342,65 @@ export class BtBooking extends Page {
     const b = this.b!
     const p = b.zeitraum
     const writable = p.status !== 'archiviert'
-    const booked = b.plaetze.filter((x) => x.status === 'belegt')
-    return html`<h1>Buchung ${b.buchungsnummer}</h1>
-      <p><a href=${`/internal/holiday/${this.slug}/bookings`}>Alle Buchungen</a> · ${p.bezeichnung} · Eingang ${instant(b.eingang)} (${b.quelle === 'team' ? 'Team' : 'Formular'})</p>
-      ${entrySummary(b)}
-      <h2>Tage</h2>
-      <div class="table-frame"><table><thead><tr><th>Tag</th><th>Ende</th><th>Status</th><th class="no-print"></th></tr></thead><tbody>
-        ${b.plaetze.map((x) => html`<tr><td>${weekdayDay(x.datum)}</td><td>${x.ende}</td><td>${placeStatus[x.status] ?? x.status}</td><td class="no-print">
-          ${writable && x.status !== 'storniert'
-            ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Tag stornieren?', text: `${weekdayDay(x.datum)} stornieren? Der Platz wird frei, die Familie erhält eine Mail.`, confirm: 'Tag stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
-            : nothing}
-          ${writable && x.status === 'warteliste'
-            ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken</button>`
-            : nothing}</td></tr>`)}
-      </tbody></table></div>
-      ${writable && booked.length
-        ? html`<details class="no-print"><summary>Umbuchen</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/holiday/bookings/${b.id}/move`, this.move), 'Umgebucht. Die Familie erhält eine Mail.') }}>
-              <fv-auswahl label="Von Tag" .value=${this.move.von} .options=${[{ value: '', label: 'Bitte wählen' }, ...booked.map((x) => ({ value: x.tag, label: weekdayDay(x.datum) }))]} @change=${(e: Event) => (this.move.von = val(e))}></fv-auswahl>
-              <fv-auswahl label="Nach Tag" .value=${this.move.nach} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
-              <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
-              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbuchen</button></p>
-            </form></details>`
-        : nothing}
+    const open = b.plaetze.filter((x) => x.status !== 'storniert')
+    return html`${crumbs([{ label: 'Ferien', href: '/internal/holiday' }, { label: p.bezeichnung, href: `/internal/holiday/${p.kennung}` }, { label: 'Buchungen', href: `/internal/holiday/${this.slug}/bookings` }, { label: `Nr. ${b.buchungsnummer}` }])}
+      <div class="detail-head"><h1>${b.kind.vorname} ${b.kind.nachname} <small>Buchung ${b.buchungsnummer}</small></h1>
+        <span class="meta">Eingang ${instant(b.eingang)}, ${b.quelle === 'team' ? 'Team' : 'Formular'}</span></div>
+      ${!writable ? html`<fv-meldung kind="warnung">Der Zeitraum ist archiviert und nur lesbar.</fv-meldung>` : nothing}
+      <div class="detail-grid"><div>
+      <section><h2>Tage</h2>
+        <fv-tabelle label="Gebuchte Tage" .rowKey=${(x: Place) => x.id} .columns=${[
+          { key: 'datum', label: 'Tag', value: (x: Place) => weekdayDay(x.datum) },
+          { key: 'ende', label: 'Abholung' },
+          { key: 'status', label: 'Status', render: (x: Place) => badge(x.status, placeStatus[x.status] ?? x.status), value: (x: Place) => placeStatus[x.status] ?? x.status },
+          { key: 'aktion', label: 'Aktionen', render: (x: Place) => writable && x.status !== 'storniert'
+            ? html`<span class="row-actions no-print">
+                ${x.status === 'belegt' ? html`<button type="button" @click=${() => this.openMove(x)}>Umbuchen<span class="visually-hidden">: ${weekdayDay(x.datum)}</span></button>` : nothing}
+                ${x.status === 'warteliste' ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken<span class="visually-hidden">: ${weekdayDay(x.datum)}</span></button>` : nothing}
+                <button type="button" class="link" @click=${async () => (await confirmDialog({ title: 'Tag stornieren?', text: `${weekdayDay(x.datum)} stornieren? Der Platz wird frei, die Familie erhält eine Mail.`, confirm: 'Tag stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren …<span class="visually-hidden"> ${weekdayDay(x.datum)}</span></button>
+              </span>`
+            : '' },
+        ] as Column<Place>[]} .rows=${b.plaetze}></fv-tabelle></section>
+      <section><h2>Angaben</h2>${entrySummary(b)}</section>
+      </div>
       ${writable
-        ? html`<details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = structuredClone({ kind: b.kind, kontakte: b.kontakte, bemerkung: b.bemerkung }); this.requestUpdate() } }}>
-            <summary>Angaben korrigieren</summary>
-            ${this.edit
-              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/bookings/${b.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
-                  <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
-                  <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
-                  <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
+        ? html`<aside class="action-panel no-print" aria-label="Aktionen">
+            <h2>Aktionen</h2>
+            ${open.length > 1
+              ? html`<p class="buttons"><button type="button" class="danger" @click=${async () => (await confirmDialog({ title: 'Ganze Buchung stornieren?', text: `Alle ${open.length} Tage der Buchung ${b.buchungsnummer} stornieren? Die Plätze werden frei, die Familie erhält eine Mail.`, confirm: 'Alle Tage stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: open.map((x) => x.tag) }), 'Storniert. Die Familie erhält eine Mail.')}>Ganze Buchung stornieren …</button></p>`
               : nothing}
-          </details>`
-        : nothing}`
+            <p class="rare"><button type="button" class="link" @click=${() => { this.edit = structuredClone({ kind: b.kind, kontakte: b.kontakte, bemerkung: b.bemerkung }); this.openDialog('korrigieren') }}>Angaben korrigieren …</button></p>
+          </aside>`
+        : nothing}
+      </div>
+      <fv-dialog id="umbuchen" heading="Umbuchen">
+        ${keyed(this.dlg, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.moveDay() }}>
+          <p>Von ${this.move.von ? weekdayDay(b.plaetze.find((x) => x.tag === this.move.von)?.datum ?? '') : ''}</p>
+          <fv-auswahl label="Nach Tag" .value=${this.move.nach} .error=${this.fe('nach')} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.filter((d) => d.id !== this.move.von).map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
+          <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
+          <p class="hint">Die Familie erhält eine Mail.</p>
+          <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbuchen</button><button type="button" @click=${() => this.closeDialog('umbuchen')}>Abbrechen</button></p>
+        </form>`)}
+      </fv-dialog>
+      <fv-dialog id="korrigieren" heading="Angaben korrigieren">
+        ${this.edit
+          ? keyed(this.edit, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.correct() }}>
+              <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
+              <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
+              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button><button type="button" @click=${() => this.closeDialog('korrigieren')}>Abbrechen</button></p></form>`)
+          : nothing}
+      </fv-dialog>`
+  }
+  private openMove(x: Place) {
+    this.move = { von: x.tag, nach: '', ende: x.ende }
+    this.dlg++
+    this.openDialog('umbuchen')
+  }
+  private async moveDay() {
+    if (await this.act(() => api.post(`/internal/holiday/bookings/${this.b!.id}/move`, this.move), 'Umgebucht. Die Familie erhält eine Mail.')) this.closeDialog('umbuchen')
+  }
+  private async correct() {
+    if (await this.act(() => api.patch(`/internal/holiday/bookings/${this.b!.id}`, entryBody(this.edit!)), 'Angaben korrigiert.')) this.closeDialog('korrigieren')
   }
 }
 

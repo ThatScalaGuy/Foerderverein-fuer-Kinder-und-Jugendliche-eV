@@ -7,6 +7,7 @@ import { Page, stamp, type NavGroup } from './page'
 import { instant } from './format'
 import { confirmDialog, toast } from './feedback'
 import type { Column, FvDialog } from './elements'
+import { actionLabel, objectLabel, objectKinds, fieldLabels, retentionLabel, mailError } from './labels'
 
 interface Retention {
   datenart: string
@@ -124,9 +125,14 @@ const tabs = [
   { href: '/internal/ops/log', label: 'Protokoll' },
 ]
 
-/** opsNav is the dark "Betrieb" block of the sidebar. */
-export function opsNav(roles: string[]): NavGroup {
-  return { label: 'Betrieb', roles, variant: 'ops', items: tabs }
+/** opsNav is the dark "Betrieb" block of the sidebar. failed is the number of mails that could not be sent. */
+export function opsNav(roles: string[], failed = 0): NavGroup {
+  return { label: 'Betrieb', roles, variant: 'ops', items: tabs.map((t) => (t.label === 'Postausgang' ? { ...t, count: failed } : t)) }
+}
+
+/** failedMails counts the mails that wait for a new try or were given up, for the sidebar. */
+export async function failedMails(): Promise<number> {
+  return failedCount(await api.get<Ops>('/internal/ops'))
 }
 
 /** OpsPage draws the band and the tabs above every operations page. */
@@ -238,10 +244,11 @@ export class FvOpsOutbox extends OpsPage {
           { key: 'vorlage', label: 'Vorlage' },
           { key: 'status', label: 'Status', value: (f: Failed) => outboxStatus[f.status] ?? f.status },
           { key: 'versuche', label: 'Versuche' },
-          { key: 'fehlercode', label: 'Fehler' },
+          { key: 'fehlercode', label: 'Fehler', value: (f: Failed) => mailError(f.fehlercode), render: (f: Failed) => html`${mailError(f.fehlercode)}<br /><small class="raw">${f.fehlercode}</small>` },
           { key: 'erstellt', label: 'Erstellt', value: (f: Failed) => instant(f.erstellt) },
           { key: 'x', label: '', sort: false, render: (f: Failed) => html`<button type="button" ?disabled=${this.busy} @click=${() => this.retry([f])}>Erneut senden</button>` },
         ] as Column<Failed>[]}
+        .rowKey=${(f: Failed) => f.id}
         .rows=${this.failed}
         empty="Keine Zustellfehler."
       ></fv-tabelle>`
@@ -274,7 +281,7 @@ export class FvOpsRetention extends OpsPage {
   private async release(r: Retention) {
     const ok = await confirmDialog({
       title: 'Löschlauf freigeben?',
-      text: `Löschlauf für ‚${r.beschreibung || r.datenart}‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: ${r.faellig}.`,
+      text: `Löschlauf für ‚${retentionLabel(r.datenart)}‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: ${r.faellig}.`,
       confirm: 'Löschlauf freigeben',
       danger: true,
     })
@@ -282,7 +289,7 @@ export class FvOpsRetention extends OpsPage {
   }
   body(d: Ops) {
     const cols: Column<Retention>[] = [
-      { key: 'datenart', label: 'Datenart', render: (r) => html`<strong>${r.datenart}</strong><br /><small>${r.beschreibung}</small>` },
+      { key: 'datenart', label: 'Datenart', value: (r) => retentionLabel(r.datenart), render: (r) => html`<strong>${retentionLabel(r.datenart)}</strong><br /><small>${r.beschreibung}</small>` },
       { key: 'tage', label: 'Frist (Tage)', value: (r) => r.tage ?? 'nicht gesetzt' },
       { key: 'freigegeben', label: 'Löschlauf', value: (r) => (r.freigegeben ? 'freigegeben' : 'nicht freigegeben') },
       { key: 'faellig', label: 'Fällig' },
@@ -294,8 +301,8 @@ export class FvOpsRetention extends OpsPage {
       },
     ]
     return html`<p>Ein Löschlauf läuft erst, wenn der Vorstand die Frist beschlossen und freigegeben hat.</p>
-      <fv-tabelle .columns=${cols} .rows=${d.fristen}></fv-tabelle>
-      <fv-dialog id="frist" heading=${`Frist für ${this.edit?.beschreibung || this.edit?.datenart || ''}`}>
+      <fv-tabelle label="Löschfristen" .rowKey=${(r: Retention) => r.datenart} .columns=${cols} .rows=${d.fristen}></fv-tabelle>
+      <fv-dialog id="frist" heading=${`Frist für ${retentionLabel(this.edit?.datenart ?? '')}`}>
         ${keyed(this.edit, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.save() }}>
           <p class="hint">Beschluss des Vorstands nötig.</p>
           <fv-feld label="Frist in Tagen" type="number" min="0" max="3650" required .value=${this.form.tage} .error=${this.fe('tage')} @input=${(e: Event) => (this.form.tage = (e.target as HTMLInputElement).value)}></fv-feld>
@@ -355,7 +362,8 @@ export class FvOpsLog extends OpsPage {
   body() {
     const set = (k: keyof FvOpsLog['filter']) => (e: Event) => (this.filter[k] = (e.target as HTMLInputElement).value.trim())
     return html`<form class="row no-print" @submit=${(e: Event) => { e.preventDefault(); this.go(0) }}>
-        <fv-feld label="Objektart" .value=${this.filter.objekt_art} @input=${set('objekt_art')}></fv-feld>
+        <fv-auswahl label="Objektart" .value=${this.filter.objekt_art} @change=${set('objekt_art')}
+          .options=${[{ value: '', label: 'alle' }, ...Object.entries(objectKinds).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'de'))]}></fv-auswahl>
         <fv-feld label="Objekt-ID" .value=${this.filter.objekt_id} @input=${set('objekt_id')}></fv-feld>
         <p class="buttons"><button>Filtern</button></p>
       </form>
@@ -364,9 +372,9 @@ export class FvOpsLog extends OpsPage {
         .columns=${[
           { key: 'zeit', label: 'Zeit', value: (e: Entry) => instant(e.zeit) },
           { key: 'person', label: 'Person' },
-          { key: 'aktion', label: 'Vorgang' },
-          { key: 'objekt_art', label: 'Objekt', value: (e: Entry) => `${e.objekt_art} ${e.objekt_id}` },
-          { key: 'felder', label: 'Felder', value: (e: Entry) => e.felder.join(', ') },
+          { key: 'aktion', label: 'Vorgang', value: (e: Entry) => actionLabel(e.aktion) },
+          { key: 'objekt_art', label: 'Objekt', value: (e: Entry) => `${objectLabel(e.objekt_art)} ${e.objekt_id}` },
+          { key: 'felder', label: 'Felder', value: (e: Entry) => fieldLabels(e.felder) },
         ] as Column<Entry>[]}
         .rows=${this.log}
         empty="Keine Einträge."
