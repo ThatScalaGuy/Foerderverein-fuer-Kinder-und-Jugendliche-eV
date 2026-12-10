@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, noSideScroll, text } from './mock'
+import { mockApi, noSideScroll, text, me, phoneNav } from './mock'
 
 const forms = { datenschutz: text('privacy', 'Hinweise'), mandat: text('mandate', 'Ich ermächtige den Verein …'), hinweis: text('application_notice') }
 
@@ -74,4 +74,19 @@ test('cancellation form sends and explains that the board confirms', async ({ pa
   await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
   await page.getByRole('button', { name: 'Kündigung senden' }).click()
   await expect(page.getByText('erst wirksam, wenn der Vorstand sie bestätigt')).toBeVisible()
+})
+
+test('public header has no link to the internal area, the footer has the sign-in', async ({ page }) => {
+  await mockApi(page, { 'GET /formulare/kuendigung': { datenschutz: text('privacy'), hinweis: text('cancellation_notice') } })
+  await page.goto('/kuendigung')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.getByText('Interner Bereich')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Anmeldung für Mitarbeitende' })).toHaveAttribute('href', '/internal/')
+})
+
+test('internal area on a phone: the menu opens as a drawer', async ({ page }) => {
+  await mockApi(page, { 'GET /internal/me': me(['mitglied-vorstand']), 'GET /internal/overview': { offene_antraege: 0, offene_kuendigungen: 0, mitglieder: 0, zustellfehler: 0, anstehende_austritte: [] } })
+  await page.goto('/internal/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible()
+  await phoneNav(page, 'Anträge')
 })

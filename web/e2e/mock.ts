@@ -33,3 +33,23 @@ export async function noSideScroll(page: Page) {
 }
 
 export const text = (key: string, inhalt = '') => ({ schluessel: key, fassung: 1, inhalt, gueltig_ab: '2026-01-01T00:00:00Z', erstellt_von: 'test' })
+
+export const me = (rollen: string[], name = 'Test') => ({ sub: name.toLowerCase(), name, email: 'test@example.org', rollen, csrf: 'tok' })
+
+/** phoneNav checks the internal frame on a phone: "Menü" opens the drawer, Esc closes it, nothing scrolls sideways at 360px. */
+export async function phoneNav(page: Page, entry: string) {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const link = page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('link', { name: entry, exact: true })
+  await expect(link).toBeHidden()
+  await page.getByRole('button', { name: 'Menü' }).click()
+  await expect(page.getByRole('dialog', { name: 'Menü' })).toBeVisible()
+  await expect(link).toBeVisible()
+  await noSideScroll(page)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Menü' })).toBeHidden()
+  await noSideScroll(page)
+  // A chosen entry closes the drawer.
+  await page.getByRole('button', { name: 'Menü' }).click()
+  await link.click()
+  await expect(page.getByRole('dialog', { name: 'Menü' })).toBeHidden()
+}

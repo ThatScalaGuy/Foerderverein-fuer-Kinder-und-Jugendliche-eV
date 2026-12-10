@@ -535,13 +535,26 @@ FvTexts.labels = { privacy: 'Datenschutzhinweise', mandate: 'Mandatstext', appli
 void startIntern(
   'Mitglieder intern',
   [
-    { href: '/internal/', label: 'Übersicht', roles: BOARD },
-    { href: '/internal/applications', label: 'Anträge', roles: BOARD },
-    { href: '/internal/members', label: 'Mitglieder', roles: BOARD },
-    { href: '/internal/cancellations', label: 'Kündigungen', roles: BOARD },
-    { href: '/internal/outbox', label: 'Rundmail', roles: BOARD },
-    { href: '/internal/texts', label: 'Texte', roles: BOARD },
-    { href: '/internal/ops', label: 'Betrieb', roles: OPS },
+    {
+      label: 'Arbeit',
+      roles: BOARD,
+      items: [
+        { href: '/internal/', label: 'Übersicht' },
+        { href: '/internal/applications', label: 'Anträge' },
+        { href: '/internal/cancellations', label: 'Kündigungen' },
+        { href: '/internal/members', label: 'Mitglieder' },
+        { href: '/internal/former', label: 'Ehemalige' },
+      ],
+    },
+    {
+      label: 'Kommunikation',
+      roles: BOARD,
+      items: [
+        { href: '/internal/mailings', label: 'Rundmail' },
+        { href: '/internal/texts', label: 'Texte' },
+      ],
+    },
+    { label: 'Betrieb', roles: OPS, variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
   ],
   [
     { path: '/internal', render: () => html`<mv-uebersicht></mv-uebersicht>` },

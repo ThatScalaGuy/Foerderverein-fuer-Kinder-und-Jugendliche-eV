@@ -4,7 +4,7 @@ import { html, render, nothing, type TemplateResult } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
 import { ApiError, loadMe, currentMe, hasRole, signOut } from './api'
 import { LightElement, fieldText } from './elements'
-import { resolve, onRoute, type Route } from './router'
+import { resolve, onRoute, trackHeading, type Route } from './router'
 
 export function asError(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, 'stoerung', 'Unerwarteter Fehler.')
@@ -110,31 +110,52 @@ export interface NavItem {
   href: string
   label: string
   roles?: string[]
+  /** exact marks the entry active only on its own path, not on paths below it. */
+  exact?: boolean
+}
+
+/** NavGroup is one block of the sidebar. variant "ops" is the dark "Betrieb" block at the end. */
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+  roles?: string[]
+  variant?: 'ops'
+}
+
+const allowed = (roles?: string[]) => !roles || hasRole(...roles)
+
+function isActive(n: NavItem, p: string): boolean {
+  const href = n.href.replace(/\/$/, '')
+  if (href === '/internal' || n.exact) return p.replace(/\/$/, '') === href
+  return p === href || p.startsWith(href + '/')
 }
 
 /** startPublic renders the public bundle. */
 export function startPublic(service: string, routes: Route[]) {
-  const draw = () =>
+  const draw = () => {
+    const content = resolve(routes) ?? html`<h1>Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>`
     render(
-      html`<fv-seite service=${service}>
-        <a slot="account" class="header-link" href="/internal/">Interner Bereich</a>
-        ${keyed(location.pathname, resolve(routes) ?? html`<h1>Seite nicht gefunden</h1><p><a href="/">Zur Startseite</a></p>`)}
-        <span slot="footer"><a href="/datenschutz">Datenschutz</a></span>
+      html`<fv-seite service=${service} variant="public">
+        ${keyed(location.pathname, content)}
+        <span slot="footer"><a href="/datenschutz">Datenschutz</a> · <a class="footer-small" href="/internal/">Anmeldung für Mitarbeitende</a></span>
       </fv-seite>`,
       document.body,
     )
+  }
   onRoute(draw)
   draw()
+  trackHeading(service)
 }
 
-/** startIntern loads the person, then renders navigation and the internal routes. */
-export async function startIntern(service: string, nav: NavItem[], routes: Route[], roles: string[]) {
+/** startIntern loads the person, then renders the sidebar and the internal routes. */
+export async function startIntern(service: string, nav: NavGroup[], routes: Route[], roles: string[]) {
   const body = document.body
+  trackHeading(service)
   let me
   try {
     me = await loadMe()
   } catch (e) {
-    render(html`<fv-seite service=${service}><fv-meldung kind="fehler">${asError(e).message}</fv-meldung></fv-seite>`, body)
+    render(html`<fv-seite service=${service} variant="intern"><fv-meldung kind="fehler">${asError(e).message}</fv-meldung></fv-seite>`, body)
     return
   }
   if (!me) {
@@ -143,32 +164,40 @@ export async function startIntern(service: string, nav: NavItem[], routes: Route
   }
   if (!hasRole(...roles)) {
     render(
-      html`<fv-seite service=${service}>
+      html`<fv-seite service=${service} variant="intern">
         <h1>Kein Zugriff</h1>
         <p>Ihr Konto (${me.name}) gehört zu keiner Gruppe dieses Dienstes. Bitte wenden Sie sich an den Vorstand.</p>
-        <button slot="account" type="button" class="header-link" @click=${signOut}>Abmelden</button>
+        <span slot="account" class="account"><button type="button" class="header-link" @click=${signOut}>Abmelden</button></span>
       </fv-seite>`,
       body,
     )
     return
   }
-  const visible = nav.filter((n) => !n.roles || hasRole(...n.roles))
-  // People with only the ops group have no start page of their own.
-  if ((location.pathname === '/internal' || location.pathname === '/internal/') && visible.length && visible[0].href !== '/internal/')
-    history.replaceState(null, '', visible[0].href)
+  const groups = nav
+    .filter((g) => allowed(g.roles))
+    .map((g) => ({ ...g, items: g.items.filter((n) => allowed(n.roles)) }))
+    .filter((g) => g.items.length > 0)
+  const first = groups[0]?.items[0]?.href
   const draw = () => {
+    // People with only the ops group have no start page of their own.
+    if ((location.pathname === '/internal' || location.pathname === '/internal/') && first && first !== '/internal/') history.replaceState(null, '', first)
+    const content = resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`
     const p = location.pathname
     render(
-      html`<fv-seite service=${service}>
-        <ul slot="nav" class="main-nav">
-          ${visible.map((n) => {
-              const active = n.href === '/internal/' ? p === '/internal/' || p === '/internal' : p.startsWith(n.href)
-              return html`<li><a href=${n.href} aria-current=${active ? 'page' : 'false'}>${n.label}</a></li>`
-            })}
-        </ul>
+      html`<fv-seite service=${service} variant="intern">
+        <nav slot="nav" class="side-nav" aria-label="Hauptmenü">
+          ${groups.map(
+            (g, i) => html`<div class="nav-group ${g.variant ?? ''}">
+              <span class="nav-title" id=${`nav-${i}`}>${g.label}</span>
+              <ul aria-labelledby=${`nav-${i}`}>
+                ${g.items.map((n) => html`<li><a href=${n.href} aria-current=${isActive(n, p) ? 'page' : 'false'}>${n.label}</a></li>`)}
+              </ul>
+            </div>`,
+          )}
+        </nav>
         <span slot="account" class="account">${currentMe()?.name}
           <button type="button" class="header-link" @click=${signOut}>Abmelden</button></span>
-        ${keyed(p + location.search, resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`)}
+        ${keyed(p + location.search, content)}
       </fv-seite>`,
       body,
     )

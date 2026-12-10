@@ -4,7 +4,7 @@ import { html, nothing } from 'lit'
 import { api, hasRole } from './api'
 import { Page, stamp } from './page'
 import { instant, fromLocalInput } from './format'
-import { navigate } from './router'
+import { navigate, alias } from './router'
 import type { Column, FvDialog } from './elements'
 
 interface Retention {
@@ -232,10 +232,10 @@ export class FvMailingList extends Page {
   }
   view() {
     return html`<h1>Rundmails</h1>
-      <p><a class="button primary" href="/internal/outbox/new">Neue Rundmail</a></p>
+      <p><a class="button primary" href="/internal/mailings/new">Neue Rundmail</a></p>
       <fv-tabelle
         .columns=${[
-          { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/internal/outbox/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
+          { key: 'betreff', label: 'Betreff', render: (m: Mailing) => html`<a href=${`/internal/mailings/${m.id}`}>${m.betreff}</a>` , value: (m: Mailing) => m.betreff },
           { key: 'zielgruppe_name', label: 'Empfänger' },
           { key: 'status', label: 'Status', value: (m: Mailing) => mailingStatus[m.status] ?? m.status },
           { key: 'empfaenger_anzahl', label: 'Anzahl' },
@@ -285,7 +285,7 @@ export class FvMailingNew extends Page {
     const ok = await this.act(async () => {
       id = (await api.post<Mailing>('/internal/mailings', { betreff: this.subject, text: this.text, zielgruppe: this.group })).id
     }, '', false)
-    if (ok) navigate(`/internal/outbox/${id}`)
+    if (ok) navigate(`/internal/mailings/${id}`)
   }
 }
 
@@ -340,7 +340,7 @@ export class FvMailingDetail extends Page {
             ${(m.fehler ?? []).length
               ? html`<h3>Fehler</h3><ul>${m.fehler!.map((f) => html`<li>${f.empfaenger}: ${f.fehlercode} ${hasRole(...opsRoles) ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/outbox/${f.id}/retry`), 'Neuer Versuch geplant.')}>Erneut</button>` : nothing}</li>`)}</ul>`
               : nothing}`}
-      <p><a href="/internal/outbox">Zurück zur Übersicht</a></p>`
+      <p><a href="/internal/mailings">Zurück zur Übersicht</a></p>`
   }
 }
 
@@ -351,15 +351,22 @@ export function defineOps(ops: string[]) {
     if (!customElements.get(n)) customElements.define(n, c)
 }
 
-export const opsRoutes = (withMail: boolean, withTexts: boolean) => [
-  { path: '/internal/ops', render: () => html`<fv-betrieb></fv-betrieb>` },
-  ...(withTexts ? [{ path: '/internal/texts', render: () => html`<fv-texte></fv-texte>` }] : []),
-  ...(withMail
-    ? [
-        { path: '/internal/outbox', render: () => html`<fv-post-liste></fv-post-liste>` },
-        { path: '/internal/outbox/new', render: () => html`<fv-post-neu></fv-post-neu>` },
-        { path: '/internal/outbox/:id', render: (p: Record<string, string>) => html`<fv-post-detail .ident=${p.id}></fv-post-detail>` },
-      ]
-    : []),
-]
+export function opsRoutes(withMail: boolean, withTexts: boolean) {
+  if (withMail) {
+    // Mailings lived under /internal/outbox until the outbox moved to the operations pages.
+    alias('/internal/outbox', '/internal/mailings')
+    alias('/internal/outbox/:id', '/internal/mailings/:id')
+  }
+  return [
+    { path: '/internal/ops', render: () => html`<fv-betrieb></fv-betrieb>` },
+    ...(withTexts ? [{ path: '/internal/texts', render: () => html`<fv-texte></fv-texte>` }] : []),
+    ...(withMail
+      ? [
+          { path: '/internal/mailings', render: () => html`<fv-post-liste></fv-post-liste>` },
+          { path: '/internal/mailings/new', render: () => html`<fv-post-neu></fv-post-neu>` },
+          { path: '/internal/mailings/:id', render: (p: Record<string, string>) => html`<fv-post-detail .ident=${p.id}></fv-post-detail>` },
+        ]
+      : []),
+  ]
+}
 

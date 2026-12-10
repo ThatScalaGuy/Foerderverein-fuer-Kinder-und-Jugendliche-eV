@@ -53,12 +53,24 @@ FvTexts.labels = { privacy: 'Datenschutzhinweise', lunch_notice: 'Hinweis Mittag
 void startIntern(
   'Betreuung intern',
   [
-    { href: '/internal/', label: 'Heute', roles: TEAM },
-    { href: '/internal/lunch', label: 'Mittag', roles: TEAM },
-    { href: '/internal/holiday', label: 'Ferien', roles: TEAM },
-    { href: '/internal/outbox', label: 'Rundmail', roles: LEAD },
-    { href: '/internal/texts', label: 'Texte', roles: LEAD },
-    { href: '/internal/ops', label: 'Betrieb', roles: OPS },
+    {
+      label: 'Arbeit',
+      roles: TEAM,
+      items: [
+        { href: '/internal/', label: 'Heute' },
+        { href: '/internal/lunch', label: 'Mittag' },
+        { href: '/internal/holiday', label: 'Ferien' },
+      ],
+    },
+    {
+      label: 'Kommunikation',
+      roles: LEAD,
+      items: [
+        { href: '/internal/mailings', label: 'Rundmail' },
+        { href: '/internal/texts', label: 'Texte' },
+      ],
+    },
+    { label: 'Betrieb', roles: OPS, variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
   ],
   [
     { path: '/internal', render: () => html`<bt-heute></bt-heute>` },

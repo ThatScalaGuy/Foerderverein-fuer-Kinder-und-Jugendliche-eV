@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, noSideScroll, text } from './mock'
+import { mockApi, noSideScroll, text, me, phoneNav } from './mock'
 
 const survey = {
   kennung: 'sommerfest', titel: 'Sommerfest', einleitung: 'Wir planen das Fest.', fassung: 2, offen: true, datenschutz: text('privacy', 'Hinweise'),
@@ -44,4 +44,11 @@ test('survey: a closed survey takes no answers', async ({ page }) => {
   await page.goto('/umfrage/sommerfest')
   await expect(page.getByText('Diese Umfrage ist beendet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Absenden' })).toHaveCount(0)
+})
+
+test('internal area on a phone: the menu opens as a drawer', async ({ page }) => {
+  await mockApi(page, { 'GET /internal/me': me(['abfragen-pflege']), 'GET /internal/surveys': [] })
+  await page.goto('/internal/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await phoneNav(page, 'Texte')
 })

@@ -12,33 +12,88 @@ export class LightElement extends LitElement {
 let seq = 0
 const nextId = () => `fv-${++seq}`
 
-/** fv-seite: page frame with title, navigation and content. */
+/** fv-seite: page frame. variant "public": narrow header and content. variant "intern": sidebar from 900px,
+ * drawer below. Slots: default (content), nav, search, account, footer. */
 export class FvLayout extends LitElement {
-  static properties = { heading: {}, service: {} }
-  declare heading: string
+  static properties = { service: {}, variant: {}, wide: { state: true } }
   declare service: string
+  declare variant: 'public' | 'intern'
+  declare wide: boolean
+  private media = matchMedia('(min-width: 900px)')
+  private onMedia = () => (this.wide = this.media.matches)
   static styles = css`
     :host { display: block; min-height: 100vh; }
-    header { background: var(--fv-primary, #1d5c63); color: #fff; padding: 0.6rem 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; }
-    header .service { font-weight: 600; }
-    nav { flex: 1; }
-    main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
-    footer { max-width: 60rem; margin: 2rem auto 1rem; padding: 0 1rem; color: #555; font-size: 0.85rem; }
-    @media print { header, footer { display: none; } main { max-width: none; padding: 0; } }
+    .skip { position: absolute; left: 0.5rem; top: -4rem; z-index: 10; background: #fff; color: var(--fv-primary, #1d5c63); padding: 0.6rem 1rem; border: 2px solid var(--fv-primary, #1d5c63); border-radius: 0.4rem; }
+    .skip:focus { top: 0.5rem; outline: 3px solid var(--fv-accent, #b5520e); outline-offset: 2px; }
+    header { background: var(--fv-primary, #1d5c63); color: #fff; padding: 0.5rem 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; min-height: 3.25rem; }
+    .service { font-weight: 600; }
+    .spacer { flex: 1; }
+    main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+    main:focus { outline: none; }
+    footer { max-width: 40rem; margin: 2rem auto 1rem; padding: 0 1rem; color: var(--fv-muted, #4b555b); font-size: 0.875rem; }
+    :host([variant='intern']) main, :host([variant='intern']) footer { max-width: 76rem; }
+    :host([variant='intern']) { background: #fff; }
+    .frame { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+    aside { background: var(--fv-surface, #f5f7f8); border-right: 1px solid var(--fv-line, #c9cfd3); }
+    .brand { background: var(--fv-primary-dark, #154449); color: #fff; font-weight: 700; padding: 0 1rem; min-height: 4.25rem; display: flex; align-items: center; }
+    .column { min-width: 0; }
+    button { font: inherit; min-height: 2.75rem; padding: 0.4rem 0.9rem; border-radius: 0.3rem; cursor: pointer; }
+    header button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 0.7); }
+    button:focus-visible, a:focus-visible { outline: 3px solid var(--fv-accent, #b5520e); outline-offset: 2px; }
+    dialog.drawer { margin: 0; padding: 0; border: none; width: min(20rem, 85vw); max-width: none; height: 100%; max-height: none; background: var(--fv-surface, #f5f7f8); }
+    dialog.drawer::backdrop { background: rgb(0 0 0 / 0.4); }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; background: var(--fv-primary-dark, #154449); color: #fff; padding: 0.4rem 0.5rem 0.4rem 1rem; font-weight: 700; }
+    .drawer-head button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 0.7); }
+    @media print { header, footer, aside, .skip { display: none; } .frame { display: block; } main { max-width: none; padding: 0; } }
   `
   constructor() {
     super()
-    this.heading = ''
     this.service = 'Förderverein'
+    this.variant = 'public'
+    this.wide = this.media.matches
+  }
+  connectedCallback() {
+    super.connectedCallback()
+    this.media.addEventListener('change', this.onMedia)
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.media.removeEventListener('change', this.onMedia)
+  }
+  /** skip moves the focus to the page heading. Fragments do not reach into the shadow DOM. */
+  private skip(e: Event) {
+    e.preventDefault()
+    const target = this.querySelector<HTMLElement>('h1') ?? this.renderRoot.querySelector<HTMLElement>('main')
+    if (!target) return
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+    target.focus()
+  }
+  private drawer() {
+    return this.renderRoot.querySelector<HTMLDialogElement>('dialog.drawer')
+  }
+  /** A click on a link in the drawer closes it. */
+  private navClick(e: Event) {
+    if (e.composedPath().some((n) => n instanceof HTMLAnchorElement)) this.drawer()?.close()
   }
   render() {
-    return html`<header>
-        <span class="service">${this.service}</span>
-        <nav><slot name="nav"></slot></nav>
-        <slot name="account"></slot>
-      </header>
-      <main><slot></slot></main>
+    const skip = html`<a class="skip" href="#inhalt" @click=${this.skip}>Zum Inhalt</a>`
+    const main = html`<main id="inhalt" tabindex="-1"><slot></slot></main>
       <footer><slot name="footer"></slot></footer>`
+    if (this.variant !== 'intern') return html`${skip}<header><span class="service">${this.service}</span></header>${main}`
+    if (this.wide)
+      return html`${skip}<div class="frame">
+          <aside><div class="brand">${this.service}</div><slot name="nav"></slot></aside>
+          <div class="column"><header><slot name="search"></slot><span class="spacer"></span><slot name="account"></slot></header>${main}</div>
+        </div>`
+    return html`${skip}<header>
+        <button type="button" class="menu" aria-haspopup="dialog" @click=${() => this.drawer()?.showModal()}>Menü</button>
+        <span class="service">${this.service}</span><span class="spacer"></span><slot name="account"></slot>
+      </header>
+      <dialog class="drawer" aria-label="Menü" @click=${this.navClick}>
+        <div class="drawer-head"><span>${this.service}</span><button type="button" @click=${() => this.drawer()?.close()}>Schließen</button></div>
+        <slot name="nav"></slot>
+      </dialog>
+      ${main}`
   }
 }
 

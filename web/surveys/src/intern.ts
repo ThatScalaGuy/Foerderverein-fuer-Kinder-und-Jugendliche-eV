@@ -180,9 +180,9 @@ defineOps([OPS])
 void startIntern(
   'Umfragen',
   [
-    { href: '/internal/', label: 'Umfragen', roles: [EDITOR] },
-    { href: '/internal/texts', label: 'Texte', roles: [EDITOR] },
-    { href: '/internal/ops', label: 'Betrieb', roles: [OPS] },
+    { label: 'Arbeit', roles: [EDITOR], items: [{ href: '/internal/', label: 'Umfragen' }] },
+    { label: 'Einstellungen', roles: [EDITOR], items: [{ href: '/internal/texts', label: 'Texte' }] },
+    { label: 'Betrieb', roles: [OPS], variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
   ],
   [
     { path: '/internal', render: () => html`<ab-liste></ab-liste>` },

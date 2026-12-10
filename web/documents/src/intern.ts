@@ -399,10 +399,15 @@ defineOps([OPS])
 void startIntern(
   'Dokumente',
   [
-    { href: '/internal/', label: 'Dokumente' },
-    { href: '/internal/trash', label: 'Papierkorb' },
-    { href: '/internal/admin', label: 'Verwaltung', roles: [ADMIN] },
-    { href: '/internal/ops', label: 'Betrieb', roles: [OPS] },
+    {
+      label: 'Arbeit',
+      items: [
+        { href: '/internal/', label: 'Dokumente' },
+        { href: '/internal/trash', label: 'Papierkorb' },
+      ],
+    },
+    { label: 'Verwaltung', roles: [ADMIN], items: [{ href: '/internal/admin', label: 'Freigaben' }] },
+    { label: 'Betrieb', roles: [OPS], variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
   ],
   [
     { path: '/internal', render: () => html`<dk-start></dk-start>` },

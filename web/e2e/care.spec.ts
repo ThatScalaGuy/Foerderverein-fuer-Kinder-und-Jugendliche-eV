@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi, noSideScroll, text } from './mock'
+import { mockApi, noSideScroll, text, me, phoneNav } from './mock'
 
 const period = {
   id: 'p1', kennung: 'sommer', bezeichnung: 'Sommerferien 2027', status: 'offen', hinweis: '', offen: true,
@@ -121,4 +121,11 @@ test('confirmation link: opening the page sends nothing, the click confirms', as
   await expect(page.getByRole('heading', { name: 'Buchung bestätigt' })).toBeVisible()
   await expect(page.getByText('AB12CD34')).toBeVisible()
   expect(sent).toEqual([{ token: 'token-abcdefghijklmnopqrstuvwxyz' }])
+})
+
+test('internal area on a phone: the menu opens as a drawer', async ({ page }) => {
+  await mockApi(page, { 'GET /internal/me': me(['betreuung-leitung']), 'GET /internal/today': { datum: '2027-03-01', naechste_ferientage: [] } })
+  await page.goto('/internal/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await phoneNav(page, 'Ferien')
 })

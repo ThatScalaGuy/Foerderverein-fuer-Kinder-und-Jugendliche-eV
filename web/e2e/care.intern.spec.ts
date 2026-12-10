@@ -1,5 +1,5 @@
 import { test, expect, type Route } from '@playwright/test'
-import { mockApi } from './mock'
+import { mockApi, me } from './mock'
 
 const lead = { sub: 'l1', name: 'Lea', email: 'lea@example.org', rollen: ['betreuung-leitung'], csrf: 'tok' }
 const holiday = {
@@ -46,3 +46,21 @@ test('holiday period settings: reminder and confirmation by link are sent', asyn
   await expect(page.getByText('Gespeichert.')).toBeVisible()
   expect(sent).toMatchObject({ bestaetigung_per_link: true, haltezeit_stunden: 24, erinnerung: { zielgruppe: 'ferien:p1', tage_vorher: 5 } })
 })
+
+const today = { datum: '2027-03-01', naechste_ferientage: [] }
+
+for (const [who, rollen, seen, hidden] of [
+  ['team', ['betreuung-team'], ['Heute', 'Mittag', 'Ferien'], ['Rundmail', 'Texte', 'Status']],
+  ['lead', ['betreuung-leitung'], ['Heute', 'Rundmail', 'Texte'], ['Status']],
+  ['ops', ['betreuung-team', 'betreuung-betrieb'], ['Heute', 'Status'], ['Rundmail', 'Texte']],
+] as const) {
+  test(`sidebar shows only what the ${who} may use`, async ({ page }) => {
+    await mockApi(page, { 'GET /internal/me': me([...rollen]), 'GET /internal/today': today })
+    await page.goto('/internal/')
+    const nav = page.getByRole('navigation', { name: 'Hauptmenü' })
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    for (const l of seen) await expect(nav.getByRole('link', { name: l, exact: true })).toBeVisible()
+    for (const l of hidden) await expect(nav.getByRole('link', { name: l, exact: true })).toHaveCount(0)
+    await expect(nav.getByRole('list', { name: 'Betrieb' })).toHaveCount(hidden.includes('Status') ? 0 : 1)
+  })
+}
