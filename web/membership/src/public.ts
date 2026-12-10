@@ -1,7 +1,7 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey } from '../../ui/src/api'
-import { Page, startPublic, asError, stepOf, trapField } from '../../ui/src/page'
+import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
 import { day, today } from '../../ui/src/format'
 import { emptyPerson, personMissing, relativesMissing, bankMissing, roleLabel, masked, val, type Person, type Relative, type Bank } from './forms'
 
@@ -63,7 +63,7 @@ abstract class Form extends Page {
     }
   }
   errorBox(done: number) {
-    if (!this.actionError || this.step >= done || this.actionError.code === 'ungueltig') return nothing
+    if (!this.actionError || this.step >= done || onlyFieldErrors(this.actionError)) return nothing
     return html`<fv-meldung kind="fehler">${this.actionError.message}${this.actionError.code === 'stoerung' ? ' Sie können erneut senden: Der Antrag wird nicht doppelt angelegt.' : ''}</fv-meldung>`
   }
   render() {

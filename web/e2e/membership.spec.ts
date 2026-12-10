@@ -45,7 +45,7 @@ test('application: IBAN is checked before sending and the masked IBAN is shown f
 test('server field errors lead back to the step with the field', async ({ page }) => {
   await mockApi(page, {
     'GET /formulare/beitritt': forms,
-    'POST /antraege': (route: Route) => route.fulfill({ status: 422, json: { fehler: 'ungueltig', meldung: 'Bitte prüfen.', felder: { plz: 'ungueltig' } } }),
+    'POST /antraege': (route: Route) => route.fulfill({ status: 422, json: { fehler: 'validierung', meldung: 'Bitte prüfen.', felder: { plz: 'ungueltig' } } }),
   })
   await page.goto('/beitritt')
   for (const [l, v] of [['Vorname', 'Max'], ['Nachname', 'Muster'], ['Straße und Hausnummer', 'A 1'], ['PLZ', '97276'], ['Ort', 'X'], ['E-Mail', 'm@example.org']])
@@ -59,6 +59,8 @@ test('server field errors lead back to the step with the field', async ({ page }
   await page.getByRole('button', { name: 'Antrag verbindlich senden' }).click()
   await expect(page.getByLabel('PLZ')).toBeVisible()
   await expect(page.getByText('Bitte prüfen Sie die Eingabe.').first()).toBeVisible()
+  // The field shows the error; no second box repeats the server message.
+  await expect(page.getByText('Bitte prüfen.')).toHaveCount(0)
 })
 
 test('cancellation form sends and explains that the board confirms', async ({ page }) => {

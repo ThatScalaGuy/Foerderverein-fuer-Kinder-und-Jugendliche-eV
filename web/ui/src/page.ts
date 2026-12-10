@@ -10,6 +10,11 @@ export function asError(e: unknown): ApiError {
   return e instanceof ApiError ? e : new ApiError(0, 'stoerung', 'Unerwarteter Fehler.')
 }
 
+/** onlyFieldErrors is true when the error is a validation error that the fields show themselves. */
+export function onlyFieldErrors(e: ApiError): boolean {
+  return e.code === 'validierung' && Object.keys(e.fields).length > 0
+}
+
 /** stepOf finds the form step that holds the first field with an error. An empty prefix matches everything. */
 export function stepOf(fields: Record<string, string>, order: [string, number][]): number | null {
   for (const k of Object.keys(fields)) for (const [prefix, step] of order) if (k.startsWith(prefix)) return step

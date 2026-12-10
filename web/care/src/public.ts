@@ -1,7 +1,7 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey, ApiError } from '../../ui/src/api'
-import { Page, startPublic, asError, stepOf, trapField } from '../../ui/src/page'
+import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
 import { day, instant, weekdayDay } from '../../ui/src/format'
 import { emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
 import { planSummary, type Plan, type Day } from './plan'
@@ -200,7 +200,7 @@ class BtLunchForm extends Form {
     }
     return html`<h1>${y.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && this.actionError.code !== 'ungueltig' ? html`<fv-meldung kind="fehler">${this.actionError.message}</fv-meldung>` : nothing}
+      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) ? html`<fv-meldung kind="fehler">${this.actionError.message}</fv-meldung>` : nothing}
       ${body}`
   }
   render() {
@@ -330,7 +330,7 @@ class BtHolidayForm extends Form {
     }
     return html`<h1>${p.bezeichnung}</h1>
       <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && !['ungueltig', 'ausgebucht'].includes(this.actionError.code)
+      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) && this.actionError.code !== 'ausgebucht'
         ? html`<fv-meldung kind="fehler">${this.actionError.message} ${this.actionError.code === 'stoerung' ? 'Sie können erneut senden: Die Buchung wird nicht doppelt angelegt.' : ''}</fv-meldung>`
         : nothing}
       ${body}`
