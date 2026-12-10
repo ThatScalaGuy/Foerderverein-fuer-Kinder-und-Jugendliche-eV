@@ -479,3 +479,96 @@ test('a dangerous question starts on Abbrechen, so Enter alone does nothing', as
   await expect(dialog(page, 'Sitzungen beenden?')).toHaveCount(0)
   expect(posts).toBe(0)
 })
+
+const application = {
+  id: 'a1', vorname: 'Max', nachname: 'Muster', strasse: 'Hauptstr. 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', telefon: '',
+  status: 'eingegangen', eingang: '2027-03-01T08:00:00Z', angehoerige: [], eintritt_wunsch: '', notiz: '', entschieden_von: '', mitglied: '',
+  bankdaten_vorhanden: true, kontoinhaber: 'Max Muster', iban_ende: '3000', mandat_fassung: 3,
+}
+
+test('K4: admit an application from the overview in 2 clicks, then go on to the next open one', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  let admitted: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': board, 'GET /internal/overview': overview, 'GET /internal/cancellations': [],
+    'GET /internal/applications': [application, { ...application, id: 'a2', nachname: 'Zweite', eingang: '2027-03-02T08:00:00Z' }],
+    'GET /internal/applications/a1': application,
+    'POST /internal/applications/a1/admit': (route: Route, body: unknown) => ((admitted = body), route.fulfill({ json: { mitgliedsnummer: 213 } })),
+  })
+  await page.goto('/internal/')
+  await page.getByRole('link', { name: 'Muster, Max' }).click()
+  const admit = page.getByRole('button', { name: 'Antrag aufnehmen' })
+  // The main action is visible without scrolling at 1280x800.
+  await expect(admit).toBeInViewport()
+  await admit.click()
+  await expect(page.getByText('Aufgenommen mit Mitgliedsnummer 213.')).toBeVisible()
+  expect(admitted).toMatchObject({ eintritt_am: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+  await expect(page.getByRole('link', { name: 'Nächster offener Antrag' })).toHaveAttribute('href', '/internal/applications/a2')
+})
+
+test('rejecting an application opens a dialog with the note and the hint on bank data', async ({ page }) => {
+  let sent: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': board, 'GET /internal/applications/a1': application, 'GET /internal/applications': [application],
+    'POST /internal/applications/a1/reject': (route: Route, body: unknown) => ((sent = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/applications/a1')
+  await page.getByRole('button', { name: 'Ablehnen …' }).click()
+  const d = dialog(page, 'Antrag ablehnen')
+  await expect(d).toContainText('Die Bankdaten werden gelöscht.')
+  await d.getByLabel('Notiz').fill('Doppelt')
+  await d.getByRole('button', { name: 'Antrag ablehnen' }).click()
+  await expect(page.getByText('Antrag abgelehnt.')).toBeVisible()
+  expect(sent).toEqual({ notiz: 'Doppelt' })
+  await expect(page.getByText('Keine offenen Anträge mehr.')).toBeVisible()
+})
+
+const cancellation = {
+  id: 'c1', status: 'eingegangen', eingang: '2027-03-01T08:00:00Z', vorname: 'Anna', nachname: 'Alt', anschrift: 'Weg 2, 97276 Margetshöchheim', email: 'anna@example.org',
+  mitgliedsnummer_angabe: '112', ende_wunsch: '', mitglied: '', wirksam_zum: '', notiz: '', entschieden_von: '', quelle: 'formular', ende_vorschlag: '2027-12-31',
+}
+
+test('K8: confirm a cancellation with the suggested member in 2 clicks; assign runs before confirm', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const calls: string[] = []
+  const post = (name: string) => (route: Route, body: unknown) => (calls.push(`${name} ${JSON.stringify(body)}`), route.fulfill({ status: 204 }))
+  await mockApi(page, {
+    'GET /internal/me': board, 'GET /internal/overview': overview, 'GET /internal/applications': [],
+    'GET /internal/cancellations': [cancellation],
+    'GET /internal/cancellations/c1': { ...cancellation, vorschlaege: [{ art: 'mitglied', id: 'm7', name: 'Alt, Anna', mitgliedsnummer: 112, grund: 'nummer' }] },
+    'POST /internal/cancellations/c1/assign': post('assign'),
+    'POST /internal/cancellations/c1/confirm': post('confirm'),
+  })
+  await page.goto('/internal/')
+  await page.getByRole('link', { name: 'Alt, Anna' }).click()
+  await expect(page.getByRole('radio', { name: /Alt, Anna \(Nr\. 112\)/ })).toBeChecked()
+  const go = page.getByRole('button', { name: 'Zuordnen und bestätigen' })
+  await expect(go).toBeInViewport()
+  await go.click()
+  await expect(page.getByText('Kündigung bestätigt. Die Bestätigung geht per E-Mail raus.')).toBeVisible()
+  expect(calls).toEqual(['assign {"mitglied":"m7"}', 'confirm {"wirksam_zum":"2027-12-31"}'])
+})
+
+test('K9: without a suggestion the member is found by name; a failed confirm keeps the assignment and shows why at the button', async ({ page }) => {
+  let assigned = false
+  const row = { id: 'm9', mitgliedsnummer: 98, vorname: 'Anna', nachname: 'Altmann', strasse: 'Weg 2', plz: '97276', ort: 'Erlabrunn', email: '', eintritt_am: '2020-01-01', status: 'aktiv' }
+  await mockApi(page, {
+    'GET /internal/me': board,
+    'GET /internal/cancellations/c1': (route: Route) => route.fulfill({ json: assigned ? { ...cancellation, status: 'zugeordnet', mitglied: 'm9', vorschlaege: [] } : { ...cancellation, vorschlaege: [] } }),
+    'GET /internal/members': { eintraege: [row], gesamt: 1 },
+    'POST /internal/cancellations/c1/assign': (route: Route) => ((assigned = true), route.fulfill({ status: 204 })),
+    'POST /internal/cancellations/c1/confirm': (route: Route) => route.fulfill({ status: 409, json: { fehler: 'konflikt', meldung: 'Das Mitglied ist schon ausgetreten.' } }),
+  })
+  await page.goto('/internal/cancellations/c1')
+  await expect(page.getByRole('button', { name: 'Zuordnen und bestätigen' })).toBeDisabled()
+  const box = page.getByRole('combobox', { name: 'Mitglied suchen' })
+  await box.click()
+  await box.pressSequentially('altm')
+  await page.getByRole('option', { name: /Altmann, Anna/ }).click()
+  await expect(box).toHaveValue('Altmann, Anna')
+  await page.getByRole('button', { name: 'Zuordnen und bestätigen' }).click()
+  // The page shows the new state; the error stands above the button.
+  await expect(page.getByRole('button', { name: 'Kündigung bestätigen' })).toBeVisible()
+  await expect(page.locator('.action-panel .action-error')).toBeVisible()
+  await expect(page.getByText('Zugeordnet:')).toBeVisible()
+})

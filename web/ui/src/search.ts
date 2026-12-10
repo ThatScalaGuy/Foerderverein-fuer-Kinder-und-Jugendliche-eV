@@ -8,6 +8,8 @@ export interface Hit {
   /** detail is shown after the label in smaller text. */
   detail?: string
   href?: string
+  /** id is the chosen thing when the field picks a value instead of opening a page. */
+  id?: string
 }
 
 let seq = 0

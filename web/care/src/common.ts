@@ -4,6 +4,7 @@ import { html, nothing } from 'lit'
 import { api, hasRole } from '../../ui/src/api'
 import { instant, today } from '../../ui/src/format'
 import { tabs, badge } from '../../ui/src/list'
+import { confirmDialog } from '../../ui/src/feedback'
 
 export const TEAM = ['betreuung-team', 'betreuung-leitung']
 export const LEAD = ['betreuung-leitung']
@@ -73,7 +74,13 @@ export function statusButtons(status: string, set: (to: string) => void) {
     offen: [['geschlossen', 'Anmeldung schließen']],
     geschlossen: [['offen', 'Wieder öffnen'], ['archiviert', 'Archivieren']],
   }
-  return html`<p class="buttons no-print">${(next[status] ?? []).map(([to, label]) => html`<button type="button" @click=${() => set(to)}>${label}</button>`)}</p>`
+  const ask: Record<string, string> = {
+    offen: 'Anmeldung öffnen? Eltern können sich dann im Anmeldefenster über das Formular anmelden.',
+    geschlossen: 'Anmeldung schließen? Das Formular nimmt dann keine Anmeldungen mehr an.',
+    archiviert: 'Archivieren? Danach ist alles nur noch lesbar. Die Löschfristen beginnen.',
+  }
+  return html`<p class="buttons no-print">${(next[status] ?? []).map(([to, label]) => html`<button type="button" class=${to === 'archiviert' ? 'danger' : ''}
+    @click=${async () => (await confirmDialog({ title: `${label}?`, text: ask[to], confirm: label, danger: to === 'archiviert' })) && set(to)}>${label}</button>`)}</p>`
 }
 
 export function windowText(p: PeriodBase) {

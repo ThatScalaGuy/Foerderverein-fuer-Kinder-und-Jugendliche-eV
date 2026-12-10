@@ -259,3 +259,149 @@ test('header search finds children in lunch and holiday care and opens the hit',
   await hits.getByRole('option', { name: /Muster, Ben/ }).click()
   await expect(page).toHaveURL(/\/internal\/holiday\/sommer\/bookings\/7$/)
 })
+
+test('bulk accept: one call per registration, a refusal does not stop the rest, the result names who failed', async ({ page }) => {
+  const three = [...regs.slice(0, 2), reg('r4', 'Tom', 'Tau', 'eingegangen')]
+  const accepted: string[] = []
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2027-28': year,
+    'GET /internal/lunch/school-years/2027-28/registrations': three,
+    'POST /internal/lunch/registrations/r1/accept': (route: Route) => (accepted.push('r1'), route.fulfill({ status: 204 })),
+    'POST /internal/lunch/registrations/r2/accept': (route: Route) => route.fulfill({ status: 409, json: { fehler: 'konflikt', meldung: 'Die Anmeldung ist schon entschieden.' } }),
+    'POST /internal/lunch/registrations/r4/accept': (route: Route) => (accepted.push('r4'), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/lunch/2027-28/registrations')
+  for (const n of ['Muster, Mia', 'Klein, Ben', 'Tau, Tom']) await page.getByLabel(`${n} auswählen`).check()
+  const bar = page.getByRole('region', { name: 'Auswahl' })
+  await expect(bar).toContainText('3 ausgewählt')
+  await bar.getByRole('button', { name: 'Übernehmen' }).click()
+  const ask = dialog(page, 'Anmeldungen übernehmen?')
+  await expect(ask).toContainText('3 Anmeldungen übernehmen? Jede Familie erhält eine Mail, also 3 Mails.')
+  await ask.getByRole('button', { name: '3 übernehmen' }).click()
+  const result = page.locator('.bulk-result')
+  await expect(result).toContainText('2 übernommen. 1 nicht:')
+  await expect(result).toContainText('Klein, Ben: Die Anmeldung ist schon entschieden.')
+  expect(accepted).toEqual(['r1', 'r4'])
+  // The failed row stays chosen.
+  await expect(page.getByLabel('Klein, Ben auswählen')).toBeChecked()
+  await expect(bar).toContainText('1 ausgewählt')
+})
+
+test('K5: 12 new registrations are accepted from the start page in 4 clicks', async ({ page }) => {
+  const twelve = Array.from({ length: 12 }, (_, i) => reg(`n${i}`, `Kind${i}`, `Neu${String(i).padStart(2, '0')}`, 'eingegangen'))
+  let calls = 0
+  await mockApi(page, {
+    'GET /internal/me': lead, 'GET /internal/today': today,
+    'GET /internal/lunch/school-years': [year], 'GET /internal/holiday/periods': [],
+    'GET /internal/lunch/school-years/2027-28': year,
+    'GET /internal/lunch/school-years/2027-28/registrations': [...twelve, regs[2]],
+    ...Object.fromEntries(twelve.map((r) => [`POST /internal/lunch/registrations/${r.id}/accept`, (route: Route) => (calls++, route.fulfill({ status: 204 }))])),
+  })
+  await page.goto('/internal/')
+  await page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('link', { name: /^Anmeldungen/ }).click() // 1
+  await page.getByLabel('Alle auswählen').check() // 2
+  await page.getByRole('region', { name: 'Auswahl' }).getByRole('button', { name: 'Übernehmen' }).click() // 3
+  const ask = dialog(page, 'Anmeldungen übernehmen?')
+  await expect(ask).toContainText('12 Anmeldungen übernehmen? Jede Familie erhält eine Mail, also 12 Mails.')
+  await ask.getByRole('button', { name: '12 übernehmen' }).click() // 4
+  await expect(page.locator('.bulk-result')).toContainText('12 übernommen.')
+  expect(calls).toBe(12)
+})
+
+test('registration detail: accept is the main action in view; ending care is a dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  let ended: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/registrations/r1': regDetail,
+    'GET /internal/lunch/registrations/r3': { ...regDetail, id: 'r3', status: 'uebernommen' },
+    'POST /internal/lunch/registrations/r3/end': (route: Route, body: unknown) => ((ended = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/lunch/2027-28/registrations/r1')
+  await expect(page.getByRole('button', { name: 'Übernehmen' })).toBeInViewport()
+  await page.goto('/internal/lunch/2027-28/registrations/r3')
+  await page.getByRole('button', { name: 'Betreuung beenden …' }).click()
+  const d = dialog(page, 'Betreuung beenden')
+  await d.getByLabel('Letzter Betreuungstag').fill('2027-12-22')
+  await d.getByRole('button', { name: 'Betreuung beenden' }).click()
+  await expect(page.getByText('Ende gespeichert.')).toBeVisible()
+  expect(ended).toEqual({ letzter_tag: '2027-12-22' })
+})
+
+test('school year editors: end times and closing days are added and removed one by one', async ({ page }) => {
+  let sent: Record<string, unknown> | null = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2027-28': { ...year, schliesstage: ['2027-10-04'] },
+    'GET /internal/mailings/audiences': [],
+    'PATCH /internal/lunch/school-years/y1': (route: Route, body: Record<string, unknown>) => ((sent = body), route.fulfill({ json: year })),
+  })
+  await page.goto('/internal/lunch/2027-28')
+  await page.getByRole('button', { name: '13:00 am Montag entfernen' }).click()
+  await page.getByLabel('Endzeit Dienstag').fill('16:00')
+  await page.getByRole('button', { name: 'Endzeit am Dienstag hinzufügen' }).click()
+  await expect(page.getByRole('list', { name: 'Endzeiten Dienstag' })).toContainText('16:00')
+  await page.getByLabel('Schließtag', { exact: true }).fill('2027-11-02')
+  await page.getByRole('button', { name: 'Schließtag hinzufügen' }).click()
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click()
+  await expect(page.getByText('Gespeichert.')).toBeVisible()
+  expect(sent).toMatchObject({ zeiten_je_tag: { mo: ['14:00'], tu: ['14:00', '16:00'] }, schliesstage: ['2027-10-04', '2027-11-02'] })
+})
+
+test('status change asks first', async ({ page }) => {
+  let status: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/lunch/school-years/2027-28': { ...year, status: 'geschlossen' },
+    'GET /internal/mailings/audiences': [],
+    'POST /internal/lunch/school-years/y1/status': (route: Route, body: unknown) => ((status = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/lunch/2027-28')
+  await page.getByRole('button', { name: 'Archivieren' }).click()
+  const ask = dialog(page, 'Archivieren?')
+  await expect(ask).toContainText('nur noch lesbar')
+  await ask.getByRole('button', { name: 'Archivieren' }).click()
+  await expect.poll(() => status).toEqual({ status: 'archiviert' })
+})
+
+test('holiday days are created from a date range, weekdays only', async ({ page }) => {
+  let days: unknown = null
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/mailings/audiences': [],
+    'PUT /internal/holiday/periods/p1/days': (route: Route, body: unknown) => ((days = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/holiday/sommer')
+  await page.getByLabel('Von', { exact: true }).fill('2027-08-02')
+  await page.getByLabel('Bis', { exact: true }).fill('2027-08-09')
+  await page.getByLabel('Plätze je Tag').fill('12')
+  await page.getByRole('button', { name: 'Tage hinzufügen' }).click()
+  await page.getByRole('button', { name: 'Tage speichern' }).click()
+  await expect(page.getByText('Tage gespeichert.')).toBeVisible()
+  expect((days as { datum: string; kapazitaet: number }[]).map((d) => `${d.datum}/${d.kapazitaet}`)).toEqual([
+    '2027-08-02/10', '2027-08-03/12', '2027-08-04/12', '2027-08-05/12', '2027-08-06/12', '2027-08-09/12',
+  ])
+})
+
+test('booking detail: move a day in a dialog that knows the day', async ({ page }) => {
+  let moved: unknown = null
+  const p2 = { ...holiday, zeiten: ['12:00', '14:00'], tage: [...holiday.tage, { id: 'd2', datum: '2027-08-03', kapazitaet: 10, frei: 4, zeiten: ['12:00'], gebucht: 6 }] }
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/bookings/7': {
+      id: '7', buchungsnummer: 'B-7', quelle: 'formular', eingang: '2027-06-01T08:00:00Z', zeitraum: p2,
+      kind: { vorname: 'Ben', nachname: 'Muster', klasse: '2a' }, kontakte: [{ name: 'Eltern', telefon: '1', email: 'e@example.org' }], bemerkung: '',
+      plaetze: [{ id: 'x1', tag: 'd1', datum: '2027-08-02', ende: '12:00', status: 'belegt' }],
+    },
+    'POST /internal/holiday/bookings/7/move': (route: Route, body: unknown) => ((moved = body), route.fulfill({ status: 204 })),
+  })
+  await page.goto('/internal/holiday/sommer/bookings/7')
+  await page.getByRole('button', { name: /^Umbuchen/ }).click()
+  const d = dialog(page, 'Umbuchen')
+  await d.getByLabel('Nach Tag').selectOption('d2')
+  await d.getByRole('button', { name: 'Umbuchen' }).click()
+  await expect(page.getByText('Umgebucht. Die Familie erhält eine Mail.')).toBeVisible()
+  expect(moved).toEqual({ von: 'd1', nach: 'd2', ende: '12:00' })
+})

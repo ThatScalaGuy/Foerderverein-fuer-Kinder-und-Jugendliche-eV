@@ -3,7 +3,7 @@
 import { html, nothing } from 'lit'
 import { api, query, ApiError } from '../../ui/src/api'
 import { Page, stamp } from '../../ui/src/page'
-import { instant, weekdayDay, localInput, fromLocalInput } from '../../ui/src/format'
+import { instant, weekdayDay, localInput, fromLocalInput, addDays } from '../../ui/src/format'
 import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
@@ -73,6 +73,7 @@ export class BtPeriod extends Page {
   specs: DaySpec[] = []
   groups: Group[] = []
   reminder: Reminder = { zielgruppe: '', tage_vorher: 3 }
+  gen = { von: '', bis: '', plaetze: '10', werktage: true }
   async load() {
     const p = (this.p = await api.get<Holiday>(`/internal/holiday/periods/${this.slug}`))
     this.reminder = { zielgruppe: p.erinnerung.zielgruppe, tage_vorher: p.erinnerung.tage_vorher || 3 }
@@ -88,18 +89,28 @@ export class BtPeriod extends Page {
   private times(s: string) {
     return s.split(/[ ,;]+/).map((x) => x.trim()).filter(Boolean)
   }
+  /** generate adds every day from von to bis that is not in the list yet. Nothing is saved until "Tage speichern". */
+  private generate() {
+    const { von, bis, plaetze, werktage } = this.gen
+    if (!von || !bis || bis < von) return
+    const have = new Set(this.specs.map((s) => s.datum))
+    for (let d = von; d <= bis; d = addDays(d, 1)) {
+      const wd = new Date(d + 'T00:00:00Z').getUTCDay()
+      if (werktage && (wd === 0 || wd === 6)) continue
+      if (!have.has(d)) this.specs.push({ datum: d, kapazitaet: plaetze, zeiten: '' })
+    }
+    this.specs.sort((a, b) => (a.datum || '9').localeCompare(b.datum || '9'))
+    this.requestUpdate()
+  }
   view() {
     const p = this.p!
     const lead = isLead() && p.status !== 'archiviert'
     const inp = (k: string) => (e: Event) => (this.f[k] = val(e))
-    return html`<h1>${p.bezeichnung}</h1>
-      <p>Status: <strong>${statusLabel[p.status]}</strong> · Anmeldung: ${windowText(p)} · <a href=${`/ferien/${p.kennung}`}>öffentliches Formular</a></p>
-      ${statusButtons(p.status, (to) => this.act(() => api.post(`/internal/holiday/periods/${p.id}/status`, { status: to }), 'Status geändert.'))}
-      <p class="buttons no-print">
-        <a class="button" href=${`/internal/holiday/${p.kennung}/occupancy`}>Belegung</a>
-        <a class="button" href=${`/internal/holiday/${p.kennung}/bookings`}>Buchungen</a>
-        ${p.status !== 'archiviert' ? html`<a class="button" href=${`/internal/holiday/${p.kennung}/bookings/new`}>Buchung erfassen</a>` : nothing}
-      </p>
+    return html`${crumbs([{ label: 'Ferien', href: '/internal/holiday' }, { label: p.bezeichnung }])}
+      <div class="detail-head"><h1>${p.bezeichnung}</h1>${periodBadge(p.status)}
+        ${statusButtons(p.status, (to) => this.act(() => api.post(`/internal/holiday/periods/${p.id}/status`, { status: to }), 'Status geändert.'))}</div>
+      <p class="subtitle">Anmeldung: ${windowText(p)} · <a href=${`/ferien/${p.kennung}`}>öffentliches Formular</a></p>
+      ${periodTabs(p.kennung)}
       ${lead
         ? html`<h2>Einstellungen</h2>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/periods/${p.id}`, {
@@ -122,6 +133,16 @@ export class BtPeriod extends Page {
           </form>
           <h2>Tage und Kapazität</h2>
           <p class="hint">Eine Kapazität unter der aktuellen Belegung wird abgelehnt. Tage mit Buchungen lassen sich nicht entfernen.</p>
+          <fieldset class="no-print"><legend>Tage erzeugen</legend>
+            <div class="row">
+              <fv-feld label="Von" type="date" .value=${this.gen.von} @input=${(e: Event) => { this.gen.von = val(e); this.requestUpdate() }}></fv-feld>
+              <fv-feld label="Bis" type="date" .value=${this.gen.bis} @input=${(e: Event) => { this.gen.bis = val(e); this.requestUpdate() }}></fv-feld>
+              <fv-feld label="Plätze je Tag" type="number" min="0" .value=${this.gen.plaetze} @input=${(e: Event) => (this.gen.plaetze = val(e))}></fv-feld>
+            </div>
+            <label class="check"><input type="checkbox" .checked=${this.gen.werktage} @change=${(e: Event) => (this.gen.werktage = (e.target as HTMLInputElement).checked)} /><span>nur Montag bis Freitag</span></label>
+            <p class="buttons"><button type="button" ?disabled=${!this.gen.von || !this.gen.bis || this.gen.bis < this.gen.von} @click=${() => this.generate()}>Tage hinzufügen</button>
+              <span class="hint">Gespeichert wird erst mit „Tage speichern“.</span></p>
+          </fieldset>
           <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.put(`/internal/holiday/periods/${p.id}/days`,
             this.specs.map((s) => ({ datum: s.datum, kapazitaet: Number(s.kapazitaet), zeiten: s.zeiten ? this.times(s.zeiten) : undefined }))), 'Tage gespeichert.') }}>
             <div class="table-frame"><table><thead><tr><th>Datum</th><th>Plätze</th><th>Abweichende Zeiten</th><th>Belegt</th><th></th></tr></thead><tbody>
@@ -134,7 +155,7 @@ export class BtPeriod extends Page {
                   <td>${info?.gebucht ?? 0}</td>
                   <td><button type="button" @click=${() => { this.specs.splice(i, 1); this.requestUpdate() }}>Entfernen</button></td></tr>`
               })}</tbody></table></div>
-            <p class="buttons"><button type="button" @click=${() => { this.specs.push({ datum: '', kapazitaet: '10', zeiten: '' }); this.requestUpdate() }}>Tag hinzufügen</button>
+            <p class="buttons"><button type="button" @click=${() => { this.specs.push({ datum: '', kapazitaet: '10', zeiten: '' }); this.requestUpdate() }}>Einzelnen Tag hinzufügen</button>
               <button class="primary" ?disabled=${this.busy}>Tage speichern</button></p>
           </form>`
         : html`<ul>${p.tage.map((d) => html`<li>${weekdayDay(d.datum)}: ${d.kapazitaet} Plätze</li>`)}</ul>`}`
@@ -230,7 +251,7 @@ export class BtBookings extends Page {
     if (!ok) return
     await this.act(async () => {
       await api.post('/internal/holiday/bulk-cancel', { buchungen: [...this.marked] })
-      this.marked.clear()
+      this.marked = new Set()
     }, `${n} ${n === 1 ? 'Buchung' : 'Buchungen'} storniert. Die Familien erhalten eine Mail.`)
   }
   view() {
@@ -284,7 +305,7 @@ export class BtBookings extends Page {
         ? html`<div class="bulk-bar no-print" role="region" aria-label="Auswahl">
             <strong>${this.marked.size} ausgewählt</strong>
             <button type="button" class="danger" ?disabled=${this.busy} @click=${() => this.cancelMarked()}>Stornieren …</button>
-            <button type="button" class="link" @click=${() => { this.marked.clear(); this.requestUpdate() }}>Auswahl aufheben</button>
+            <button type="button" class="link" @click=${() => { this.marked = new Set(); this.requestUpdate() }}>Auswahl aufheben</button>
           </div>`
         : nothing}`
   }
@@ -316,40 +337,64 @@ export class BtBooking extends Page {
     const b = this.b!
     const p = b.zeitraum
     const writable = p.status !== 'archiviert'
-    const booked = b.plaetze.filter((x) => x.status === 'belegt')
-    return html`<h1>Buchung ${b.buchungsnummer}</h1>
-      <p><a href=${`/internal/holiday/${this.slug}/bookings`}>Alle Buchungen</a> · ${p.bezeichnung} · Eingang ${instant(b.eingang)} (${b.quelle === 'team' ? 'Team' : 'Formular'})</p>
-      ${entrySummary(b)}
-      <h2>Tage</h2>
-      <div class="table-frame"><table><thead><tr><th>Tag</th><th>Ende</th><th>Status</th><th class="no-print"></th></tr></thead><tbody>
-        ${b.plaetze.map((x) => html`<tr><td>${weekdayDay(x.datum)}</td><td>${x.ende}</td><td>${placeStatus[x.status] ?? x.status}</td><td class="no-print">
-          ${writable && x.status !== 'storniert'
-            ? html`<button type="button" @click=${async () => (await confirmDialog({ title: 'Tag stornieren?', text: `${weekdayDay(x.datum)} stornieren? Der Platz wird frei, die Familie erhält eine Mail.`, confirm: 'Tag stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren</button>`
-            : nothing}
-          ${writable && x.status === 'warteliste'
-            ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken</button>`
-            : nothing}</td></tr>`)}
-      </tbody></table></div>
-      ${writable && booked.length
-        ? html`<details class="no-print"><summary>Umbuchen</summary>
-            <form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.post(`/internal/holiday/bookings/${b.id}/move`, this.move), 'Umgebucht. Die Familie erhält eine Mail.') }}>
-              <fv-auswahl label="Von Tag" .value=${this.move.von} .options=${[{ value: '', label: 'Bitte wählen' }, ...booked.map((x) => ({ value: x.tag, label: weekdayDay(x.datum) }))]} @change=${(e: Event) => (this.move.von = val(e))}></fv-auswahl>
-              <fv-auswahl label="Nach Tag" .value=${this.move.nach} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
-              <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
-              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbuchen</button></p>
-            </form></details>`
-        : nothing}
+    const open = b.plaetze.filter((x) => x.status !== 'storniert')
+    return html`${crumbs([{ label: 'Ferien', href: '/internal/holiday' }, { label: p.bezeichnung, href: `/internal/holiday/${p.kennung}` }, { label: 'Buchungen', href: `/internal/holiday/${this.slug}/bookings` }, { label: `Nr. ${b.buchungsnummer}` }])}
+      <div class="detail-head"><h1>${b.kind.vorname} ${b.kind.nachname} <small>Buchung ${b.buchungsnummer}</small></h1>
+        <span class="meta">Eingang ${instant(b.eingang)}, ${b.quelle === 'team' ? 'Team' : 'Formular'}</span></div>
+      ${!writable ? html`<fv-meldung kind="warnung">Der Zeitraum ist archiviert und nur lesbar.</fv-meldung>` : nothing}
+      <div class="detail-grid"><div>
+      <section><h2>Tage</h2>
+        <fv-tabelle label="Gebuchte Tage" .rowKey=${(x: Place) => x.id} .columns=${[
+          { key: 'datum', label: 'Tag', value: (x: Place) => weekdayDay(x.datum) },
+          { key: 'ende', label: 'Abholung' },
+          { key: 'status', label: 'Status', render: (x: Place) => badge(x.status, placeStatus[x.status] ?? x.status), value: (x: Place) => placeStatus[x.status] ?? x.status },
+          { key: 'aktion', label: 'Aktionen', render: (x: Place) => writable && x.status !== 'storniert'
+            ? html`<span class="row-actions no-print">
+                ${x.status === 'belegt' ? html`<button type="button" @click=${() => this.openMove(x)}>Umbuchen<span class="visually-hidden">: ${weekdayDay(x.datum)}</span></button>` : nothing}
+                ${x.status === 'warteliste' ? html`<button type="button" @click=${() => this.act(() => api.post(`/internal/holiday/places/${x.id}/promote`), 'Nachgerückt. Die Familie erhält eine Mail.')}>Nachrücken<span class="visually-hidden">: ${weekdayDay(x.datum)}</span></button>` : nothing}
+                <button type="button" class="link" @click=${async () => (await confirmDialog({ title: 'Tag stornieren?', text: `${weekdayDay(x.datum)} stornieren? Der Platz wird frei, die Familie erhält eine Mail.`, confirm: 'Tag stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: [x.tag] }), 'Storniert. Die Familie erhält eine Mail.')}>Stornieren …<span class="visually-hidden"> ${weekdayDay(x.datum)}</span></button>
+              </span>`
+            : '' },
+        ] as Column<Place>[]} .rows=${b.plaetze}></fv-tabelle></section>
+      <section><h2>Angaben</h2>${entrySummary(b)}</section>
+      </div>
       ${writable
-        ? html`<details class="no-print" @toggle=${() => { if (!this.edit) { this.edit = structuredClone({ kind: b.kind, kontakte: b.kontakte, bemerkung: b.bemerkung }); this.requestUpdate() } }}>
-            <summary>Angaben korrigieren</summary>
-            ${this.edit
-              ? html`<form @submit=${(e: Event) => { e.preventDefault(); void this.act(() => api.patch(`/internal/holiday/bookings/${b.id}`, entryBody(this.edit!)), 'Angaben korrigiert.') }}>
-                  <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
-                  <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
-                  <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button></p></form>`
+        ? html`<aside class="action-panel no-print" aria-label="Aktionen">
+            <h2>Aktionen</h2>
+            ${open.length > 1
+              ? html`<p class="buttons"><button type="button" class="danger" @click=${async () => (await confirmDialog({ title: 'Ganze Buchung stornieren?', text: `Alle ${open.length} Tage der Buchung ${b.buchungsnummer} stornieren? Die Plätze werden frei, die Familie erhält eine Mail.`, confirm: 'Alle Tage stornieren', danger: true })) && this.act(() => api.post(`/internal/holiday/bookings/${b.id}/cancel`, { tage: open.map((x) => x.tag) }), 'Storniert. Die Familie erhält eine Mail.')}>Ganze Buchung stornieren …</button></p>`
               : nothing}
-          </details>`
-        : nothing}`
+            <p class="rare"><button type="button" class="link" @click=${() => { this.edit = structuredClone({ kind: b.kind, kontakte: b.kontakte, bemerkung: b.bemerkung }); this.openDialog('korrigieren') }}>Angaben korrigieren …</button></p>
+          </aside>`
+        : nothing}
+      </div>
+      <fv-dialog id="umbuchen" heading="Umbuchen">
+        <form @submit=${(e: Event) => { e.preventDefault(); void this.moveDay() }}>
+          <p>Von ${this.move.von ? weekdayDay(b.plaetze.find((x) => x.tag === this.move.von)?.datum ?? '') : ''}</p>
+          <fv-auswahl label="Nach Tag" .value=${this.move.nach} .error=${this.fe('nach')} .options=${[{ value: '', label: 'Bitte wählen' }, ...p.tage.filter((d) => d.id !== this.move.von).map((d) => ({ value: d.id, label: `${weekdayDay(d.datum)} (${d.frei} frei)`, disabled: d.frei <= 0 }))]} @change=${(e: Event) => (this.move.nach = val(e))}></fv-auswahl>
+          <fv-auswahl label="Abholung" .value=${this.move.ende} .options=${[{ value: '', label: 'wie bisher' }, ...p.zeiten.map((t) => ({ value: t, label: t }))]} @change=${(e: Event) => (this.move.ende = val(e))}></fv-auswahl>
+          <p class="hint">Die Familie erhält eine Mail.</p>
+          <p class="buttons"><button class="primary" ?disabled=${this.busy}>Umbuchen</button><button type="button" @click=${() => this.closeDialog('umbuchen')}>Abbrechen</button></p>
+        </form>
+      </fv-dialog>
+      <fv-dialog id="korrigieren" heading="Angaben korrigieren">
+        ${this.edit
+          ? keyed(this.edit, html`<form @submit=${(e: Event) => { e.preventDefault(); void this.correct() }}>
+              <bt-kontakte section="kind" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
+              <bt-kontakte section="kontakte" .data=${this.edit} .errors=${this.actionError?.fields ?? {}}></bt-kontakte>
+              <p class="buttons"><button class="primary" ?disabled=${this.busy}>Speichern</button><button type="button" @click=${() => this.closeDialog('korrigieren')}>Abbrechen</button></p></form>`)
+          : nothing}
+      </fv-dialog>`
+  }
+  private openMove(x: Place) {
+    this.move = { von: x.tag, nach: '', ende: x.ende }
+    this.openDialog('umbuchen')
+  }
+  private async moveDay() {
+    if (await this.act(() => api.post(`/internal/holiday/bookings/${this.b!.id}/move`, this.move), 'Umgebucht. Die Familie erhält eine Mail.')) this.closeDialog('umbuchen')
+  }
+  private async correct() {
+    if (await this.act(() => api.patch(`/internal/holiday/bookings/${this.b!.id}`, entryBody(this.edit!)), 'Angaben korrigiert.')) this.closeDialog('korrigieren')
   }
 }
 
