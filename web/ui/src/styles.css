@@ -77,6 +77,25 @@ a.header-link { text-decoration: none; border-radius: 0.3rem; }
 .nav-group.ops a:hover, .nav-group.ops a[aria-current="page"] { background: #4b535e; }
 .nav-group.ops a[aria-current="page"] { border-left-color: #fff; }
 .nav-group.ops a:focus-visible { outline-color: #ffb27a; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+
+/* Operations pages: dark band and tabs show that actions here affect the whole service. */
+.ops-band { margin: 0 0 var(--fv-space-3); padding: var(--fv-space-3) var(--fv-space-4); background: var(--fv-ops); color: #fff; border-radius: var(--fv-radius); }
+.ops-tabs { display: flex; flex-wrap: wrap; gap: var(--fv-space-1); border-bottom: 2px solid var(--fv-ops); margin-bottom: var(--fv-space-4); }
+.ops-tabs a { display: inline-flex; align-items: center; gap: var(--fv-space-1); min-height: var(--fv-target); padding: 0 var(--fv-space-4); text-decoration: none; color: var(--fv-text); border-radius: var(--fv-radius) var(--fv-radius) 0 0; }
+.ops-tabs a:hover { background: var(--fv-surface); }
+.ops-tabs a[aria-current="page"] { background: var(--fv-ops); color: #fff; font-weight: 600; }
+.ops-tabs .count { min-width: 1.5rem; padding: 0 0.4rem; border-radius: 1rem; background: var(--fv-error); color: #fff; font-size: var(--fv-text-small); text-align: center; }
+.card.tile { border-top-width: 6px; }
+.tile p { margin: 0.25rem 0; }
+.tile .light { font-weight: 600; }
+.tile.ok { border-top-color: var(--fv-ok); }
+.tile.ok .light { color: var(--fv-ok); }
+.tile.warn { border-top-color: #d99a00; background: var(--fv-warn-bg); }
+.tile.warn .light { color: var(--fv-warn); }
+.tile.alarm { border-top-color: var(--fv-error); background: #fbecec; }
+.tile.alarm .light { color: var(--fv-error); }
 
 fv-meldung { display: block; border-left: 5px solid var(--fv-primary); background: #eef5f6; padding: 0.75rem 1rem; margin: 0 0 1rem; }
 fv-meldung[kind="fehler"] { border-color: var(--fv-error); background: #fbecec; }

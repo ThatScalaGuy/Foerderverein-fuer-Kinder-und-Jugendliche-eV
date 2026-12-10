@@ -102,31 +102,98 @@ test('an expired session on a write asks before leaving the page', async ({ page
   await expect(page.getByLabel('Inhalt')).toHaveValue('Mein langer Text')
 })
 
-test('ops: ending sessions and releasing a deletion run send only after the confirmation', async ({ page }) => {
-  const posts: string[] = []
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString()
+
+test('ops: the status page shows lights and readable numbers, every sub-page is one click away', async ({ page }) => {
   const data = {
-    ...opsData,
-    fristen: [{ datenart: 'members', beschreibung: 'Ehemalige', tage: 365, freigegeben: false, faellig: 4, letzte_anzahl: 0 }],
-    sitzungen: [{ person: 'p2', name: 'Bea', anzahl: 2, zuletzt_genutzt: '2027-03-01T08:00:00Z' }],
+    postausgang: [{ status: 'sent', anzahl: 40 }, { status: 'failed', anzahl: 2 }, { status: 'open', anzahl: 1 }],
+    aeltester_offener_auftrag_minuten: 3,
+    letzte_sicherung: hoursAgo(2),
+    fristen: [
+      { datenart: 'members', beschreibung: 'Ehemalige', tage: 365, freigegeben: false, faellig: 14, letzte_anzahl: 0 },
+      { datenart: 'applications', beschreibung: 'Anträge', tage: 90, freigegeben: true, faellig: 0, letzte_anzahl: 3 },
+    ],
+    sitzungen: [{ person: 'p1', name: 'Anna', anzahl: 1, zuletzt_genutzt: hoursAgo(1) }],
+    dienst: { mitglieder: 3, offene_antraege: 1, neue_kennzahl: 7 },
   }
+  const failed = [{ id: 'o1', empfaenger: 'a@example.org', vorlage: 'welcome', status: 'failed', versuche: 2, fehlercode: 'timeout', erstellt: hoursAgo(3) }]
   await mockApi(page, {
-    'GET /internal/me': ops, 'GET /internal/ops': data, 'GET /internal/outbox/failed': [], 'GET /internal/ops/log': [],
-    'POST /internal/ops/end-sessions': (route: Route) => {
-      posts.push('end')
-      return route.fulfill({ status: 403, json: { fehler: 'verboten', meldung: 'Dafür fehlt Ihnen die Berechtigung.' } })
-    },
-    'POST /internal/ops/retention/members/release': (route: Route) => {
-      posts.push('release')
-      return route.fulfill({ status: 204 })
-    },
+    'GET /internal/me': ops, 'GET /internal/ops': data, 'GET /internal/outbox/failed': failed,
+    'GET /internal/ops/log': [{ zeit: hoursAgo(1), person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: 'm1', felder: ['ort'] }],
   })
   await page.goto('/internal/ops')
+  await expect(page.getByText('Betrieb. Technischer Bereich. Aktionen hier wirken auf den ganzen Dienst.')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Status' })).toBeVisible()
+  // The status page has only the tiles and the service numbers, no tables or actions.
+  await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
+  await expect(page.locator('fv-tabelle')).toHaveCount(0)
+  const tile = (name: string) => page.locator('.tile').filter({ has: page.getByRole('heading', { name }) })
+  await expect(tile('Postausgang')).toContainText('Bitte prüfen')
+  await expect(tile('Postausgang')).toContainText('2 Fehler')
+  await expect(tile('Sicherung')).toContainText('In Ordnung')
+  await expect(tile('Löschläufe')).toContainText('Bitte prüfen')
+  await expect(tile('Löschläufe')).toContainText('1 Frist nicht freigegeben')
+  await expect(tile('Löschläufe')).toContainText('14 Datensätze fällig')
+  await expect(tile('Sitzungen')).toContainText('1 Person angemeldet')
+  await expect(page.getByText('Offene Anträge')).toBeVisible()
+  await expect(page.getByText('neue kennzahl')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: 'Postausgang 2 Fehler' })).toBeVisible()
+
+  const nav = page.getByRole('navigation', { name: 'Hauptmenü' })
+  await expect(nav.getByRole('link', { name: 'Status' })).toHaveAttribute('aria-current', 'page')
+  for (const [label, path, heading] of [
+    ['Postausgang', '/internal/ops/outbox', 'Postausgang'],
+    ['Fristen', '/internal/ops/retention', 'Fristen und Löschläufe'],
+    ['Sitzungen', '/internal/ops/sessions', 'Sitzungen'],
+    ['Protokoll', '/internal/ops/log', 'Änderungsprotokoll'],
+    ['Status', '/internal/ops', 'Status'],
+  ]) {
+    await nav.getByRole('link', { name: label }).click()
+    await expect(page).toHaveURL(new RegExp(`${path}$`))
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeFocused()
+    await expect(nav.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: new RegExp(`^${label}`) })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByText('Betrieb. Technischer Bereich.')).toBeVisible()
+  }
+})
+
+test('ops: lights turn red for abandoned mail, an old backup and a missing period', async ({ page }) => {
+  const data = {
+    postausgang: [{ status: 'abandoned', anzahl: 1 }], aeltester_offener_auftrag_minuten: 5, letzte_sicherung: hoursAgo(60),
+    fristen: [{ datenart: 'members', beschreibung: 'Ehemalige', tage: null, freigegeben: false, faellig: 0, letzte_anzahl: 0 }], sitzungen: [],
+  }
+  await mockApi(page, { 'GET /internal/me': ops, 'GET /internal/ops': data })
+  await page.goto('/internal/ops')
+  await expect(page.locator('.tile.alarm')).toHaveCount(3)
+  await expect(page.locator('.tile').filter({ hasText: 'Löschläufe' })).toContainText('1 Frist nicht gesetzt')
+})
+
+test('ops: every write asks first and sends only after the confirmation', async ({ page }) => {
+  const posts: string[] = []
+  const data = {
+    postausgang: [{ status: 'failed', anzahl: 2 }], fristen: [{ datenart: 'members', beschreibung: 'Ehemalige', tage: 365, freigegeben: false, faellig: 4, letzte_anzahl: 0 }],
+    sitzungen: [{ person: 'p2', name: 'Bea', anzahl: 2, zuletzt_genutzt: '2027-03-01T08:00:00Z' }],
+  }
+  const failed = ['o1', 'o2'].map((id) => ({ id, empfaenger: `${id}@example.org`, vorlage: 'welcome', status: 'failed', versuche: 1, fehlercode: 'timeout', erstellt: '2027-03-01T08:00:00Z' }))
+  const post = (name: string, status = 204) => (route: Route, body: unknown) => {
+    posts.push(body ? `${name} ${JSON.stringify(body)}` : name)
+    return status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: { fehler: 'verboten', meldung: 'Dafür fehlt Ihnen die Berechtigung.' } })
+  }
+  await mockApi(page, {
+    'GET /internal/me': ops, 'GET /internal/ops': data, 'GET /internal/outbox/failed': failed,
+    'POST /internal/ops/end-sessions': post('end', 403),
+    'POST /internal/ops/retention/members/release': post('release'),
+    'PUT /internal/ops/retention/members': post('put'),
+    'POST /internal/outbox/o1/retry': post('retry o1'),
+    'POST /internal/outbox/o2/retry': post('retry o2'),
+  })
+
+  await page.goto('/internal/ops/sessions')
   await page.getByRole('button', { name: 'Sitzungen beenden' }).click()
   await expect(page.getByRole('dialog', { name: 'Sitzungen beenden?' })).toBeVisible()
   const ask = dialog(page, 'Sitzungen beenden?')
-  await expect(ask).toContainText('Alle Sitzungen von Bea beenden?')
+  await expect(ask).toContainText('Alle Sitzungen von Bea beenden? Die Person wird sofort abgemeldet und verliert nicht gespeicherte Eingaben.')
   await ask.getByRole('button', { name: 'Abbrechen' }).click()
-  expect(posts).toEqual([])
   await page.getByRole('button', { name: 'Sitzungen beenden' }).click()
   await expect(page.getByRole('dialog', { name: 'Sitzungen beenden?' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -134,15 +201,87 @@ test('ops: ending sessions and releasing a deletion run send only after the conf
   expect(posts).toEqual([])
   await page.getByRole('button', { name: 'Sitzungen beenden' }).click()
   await dialog(page, 'Sitzungen beenden?').getByRole('button', { name: 'Sitzungen beenden' }).click()
-  await expect.poll(() => posts).toEqual(['end'])
+  await expect.poll(() => posts).toEqual(['end {"person":"p2"}'])
   // The error stands at the button and has the focus.
   const err = page.locator('.action-error fv-meldung')
   await expect(err).toContainText('Dafür fehlt Ihnen die Berechtigung. Zuständig ist die Leitung oder der Vorstand.')
   await expect(err).toBeFocused()
 
+  posts.length = 0
+  await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: 'Fristen' }).click()
   await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
-  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Heute fällig: 4.')
+  await expect(dialog(page, 'Löschlauf freigeben?')).toContainText('Löschlauf für ‚members‘ freigeben? Ab der nächsten Nacht werden fällige Datensätze endgültig gelöscht. Heute fällig: 4.')
+  await dialog(page, 'Löschlauf freigeben?').getByRole('button', { name: 'Abbrechen' }).click()
+  expect(posts).toEqual([])
+  await page.getByRole('button', { name: 'Löschlauf freigeben' }).click()
   await dialog(page, 'Löschlauf freigeben?').getByRole('button', { name: 'Löschlauf freigeben' }).click()
-  await expect.poll(() => posts).toEqual(['end', 'release'])
-  await expect(page.getByText('Löschlauf freigegeben.')).toBeVisible()
+  await expect.poll(() => posts).toEqual(['release'])
+  await expect(page.locator('fv-hinweise').getByText('Löschlauf freigegeben.')).toBeVisible()
+
+  posts.length = 0
+  await page.getByRole('button', { name: 'Frist ändern' }).click()
+  const frist = dialog(page, 'Frist für members')
+  await expect(frist).toContainText('Beschluss des Vorstands nötig.')
+  await frist.getByLabel('Frist in Tagen').fill('400')
+  await frist.getByLabel('Beschlossen am').fill('2027-02-01')
+  await frist.getByRole('button', { name: 'Speichern' }).click()
+  await expect.poll(() => posts).toEqual(['put {"tage":400,"beschlossen_am":"2027-02-01","beschreibung":"Ehemalige"}'])
+
+  posts.length = 0
+  await page.getByRole('navigation', { name: 'Betrieb' }).getByRole('link', { name: /^Postausgang/ }).click()
+  await page.getByRole('button', { name: 'Alle 2 erneut senden' }).click()
+  await expect(dialog(page, 'Mails erneut senden?')).toContainText('2 Mails erneut senden?')
+  await dialog(page, 'Mails erneut senden?').getByRole('button', { name: 'Abbrechen' }).click()
+  expect(posts).toEqual([])
+  await page.getByRole('button', { name: 'Alle 2 erneut senden' }).click()
+  await dialog(page, 'Mails erneut senden?').getByRole('button', { name: '2 Mails erneut senden' }).click()
+  await expect.poll(() => posts).toEqual(['retry o1', 'retry o2'])
+  await expect(page.locator('fv-hinweise').getByText('2 neue Versuche geplant.')).toBeVisible()
+
+  posts.length = 0
+  await page.getByRole('row', { name: /o2@example.org/ }).getByRole('button', { name: 'Erneut senden' }).click()
+  await expect(dialog(page, 'Mail erneut senden?')).toContainText('Mail an o2@example.org erneut senden?')
+  await dialog(page, 'Mail erneut senden?').getByRole('button', { name: 'Erneut senden' }).click()
+  await expect.poll(() => posts).toEqual(['retry o2'])
+})
+
+test('ops: the change log filters on the server and pages', async ({ page }) => {
+  const asked: string[] = []
+  const entry = (i: number) => ({ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: `m${i}`, felder: ['ort'] })
+  await mockApi(page, {
+    'GET /internal/me': ops, 'GET /internal/ops': { postausgang: [], fristen: [], sitzungen: [] },
+    'GET /internal/ops/log': (route: Route) => {
+      const q = new URL(route.request().url()).searchParams
+      asked.push(q.toString())
+      return route.fulfill({ json: q.get('seite') === '0' && !q.get('objekt_id') ? Array.from({ length: 100 }, (_, i) => entry(i)) : [entry(7)] })
+    },
+  })
+  await page.goto('/internal/ops/log')
+  await expect(page.getByText('members m99')).toBeVisible()
+  await page.getByRole('button', { name: 'Ältere' }).click()
+  await expect(page.getByText('Seite 2')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ältere' })).toBeDisabled()
+  await page.getByLabel('Objektart').fill('members')
+  await page.getByLabel('Objekt-ID').fill('m7')
+  await page.getByRole('button', { name: 'Filtern' }).click()
+  await expect(page.getByText('Seite 1')).toBeVisible()
+  await expect.poll(() => asked).toEqual(['seite=0', 'seite=1', 'seite=0&objekt_art=members&objekt_id=m7'])
+})
+
+test('the member record still shows its history to the board without the ops group', async ({ page }) => {
+  let asked = ''
+  const member = { id: 'm1', vorname: 'Max', nachname: 'Muster', mitgliedsnummer: 12, status: 'aktiv', strasse: 'Weg 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', eintritt_am: '2020-01-01' }
+  await mockApi(page, {
+    'GET /internal/me': board,
+    'GET /internal/members/m1': { mitglied: member, notiz: '', angehoerige: [], kuendigungen: null },
+    'GET /internal/ops/log': (route: Route) => {
+      asked = new URL(route.request().url()).search
+      return route.fulfill({ json: [{ zeit: '2027-03-01T08:00:00Z', person: 'Anna', aktion: 'member_updated', objekt_art: 'members', objekt_id: 'm1', felder: ['ort'] }] })
+    },
+  })
+  await page.goto('/internal/members/m1')
+  await expect(page.getByRole('heading', { level: 2, name: 'Verlauf' })).toBeVisible()
+  await expect(page.getByText('member updated (ort), Anna')).toBeVisible()
+  expect(asked).toBe('?objekt_art=members&objekt_id=m1')
+  await expect(page.getByRole('navigation', { name: 'Hauptmenü' }).getByText('Betrieb')).toHaveCount(0)
 })

@@ -4,7 +4,7 @@ import { api, query, hasRole, SIGNED_IN } from '../../ui/src/api'
 import { Page, startIntern, asError } from '../../ui/src/page'
 import { instant, bytes } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
-import { defineOps, opsRoutes } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav } from '../../ui/src/ops'
 import { confirmDialog } from '../../ui/src/feedback'
 import { LightElement, fieldText, type Column } from '../../ui/src/elements'
 
@@ -408,7 +408,7 @@ void startIntern(
       ],
     },
     { label: 'Verwaltung', roles: [ADMIN], items: [{ href: '/internal/admin', label: 'Freigaben' }] },
-    { label: 'Betrieb', roles: [OPS], variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
+    opsNav([OPS]),
   ],
   [
     { path: '/internal', render: () => html`<dk-start></dk-start>` },

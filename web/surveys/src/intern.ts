@@ -4,7 +4,7 @@ import { api } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { navigate } from '../../ui/src/router'
 import { instant, localInput, fromLocalInput } from '../../ui/src/format'
-import { defineOps, opsRoutes } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav } from '../../ui/src/ops'
 import { confirmDialog } from '../../ui/src/feedback'
 import type { Field } from './public'
 
@@ -183,7 +183,7 @@ void startIntern(
   [
     { label: 'Arbeit', roles: [EDITOR], items: [{ href: '/internal/', label: 'Umfragen' }] },
     { label: 'Einstellungen', roles: [EDITOR], items: [{ href: '/internal/texts', label: 'Texte' }] },
-    { label: 'Betrieb', roles: [OPS], variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
+    opsNav([OPS]),
   ],
   [
     { path: '/internal', render: () => html`<ab-liste></ab-liste>` },

@@ -3,7 +3,7 @@ import { html, nothing } from 'lit'
 import { api } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { weekdayDay, today } from '../../ui/src/format'
-import { defineOps, opsRoutes, FvTexts } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav, FvTexts } from '../../ui/src/ops'
 import { mealLabel } from './plan'
 import { TEAM, LEAD, OPS, type Year } from './common'
 import './entry'
@@ -70,7 +70,7 @@ void startIntern(
         { href: '/internal/texts', label: 'Texte' },
       ],
     },
-    { label: 'Betrieb', roles: OPS, variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
+    opsNav(OPS),
   ],
   [
     { path: '/internal', render: () => html`<bt-heute></bt-heute>` },

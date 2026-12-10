@@ -4,7 +4,7 @@ import { api, query, hasRole, requestKey, ApiError } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
-import { defineOps, opsRoutes, FvTexts } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav, FvTexts } from '../../ui/src/ops'
 import { toast, confirmDialog } from '../../ui/src/feedback'
 import type { Column } from '../../ui/src/elements'
 import { emptyPerson, roleLabel, masked, val, type Person, type Relative } from './forms'
@@ -554,7 +554,7 @@ void startIntern(
         { href: '/internal/texts', label: 'Texte' },
       ],
     },
-    { label: 'Betrieb', roles: OPS, variant: 'ops', items: [{ href: '/internal/ops', label: 'Status' }] },
+    opsNav(OPS),
   ],
   [
     { path: '/internal', render: () => html`<mv-uebersicht></mv-uebersicht>` },

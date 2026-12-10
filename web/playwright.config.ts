@@ -17,16 +17,16 @@ export default defineConfig({
     // Plain functions without a browser, e.g. the error texts.
     { name: 'ui', testMatch: 'ui.spec.ts' },
     ...apps.flatMap((a) => [
-    {
-      name: a.name,
-      testMatch: `${a.name}.spec.ts`,
-      use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${a.port}` },
-    },
-    {
-      name: `${a.name}-intern`,
-      testMatch: `${a.name}.intern.spec.ts`,
-      use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${a.port}` },
-    },
+      {
+        name: a.name,
+        testMatch: `${a.name}.spec.ts`,
+        use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${a.port}` },
+      },
+      {
+        name: `${a.name}-intern`,
+        testMatch: `${a.name}.intern.spec.ts`,
+        use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${a.port}` },
+      },
     ]),
   ],
   webServer: apps.map((a) => ({
