@@ -5,7 +5,9 @@ import { api, query, hasRole, SIGNED_IN } from '../../ui/src/api'
 import { Page, startIntern, asError } from '../../ui/src/page'
 import { instant, bytes } from '../../ui/src/format'
 import { navigate, searchParam } from '../../ui/src/router'
-import { defineOps, opsRoutes, opsNav } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav, failedMails } from '../../ui/src/ops'
+import type { Hit } from '../../ui/src/search'
+import '../../ui/src/search'
 import { confirmDialog } from '../../ui/src/feedback'
 import { LightElement, fieldText, type Column } from '../../ui/src/elements'
 
@@ -398,9 +400,17 @@ for (const [n, c] of [
   customElements.define(n, c)
 defineOps([OPS])
 
+let failed = 0
+
+/** docHits are the suggestions of the header search, with the folder path. */
+async function docHits(q: string): Promise<Hit[]> {
+  const rows = await api.get<Doc[]>(`/internal/search${query({ q })}`)
+  return rows.slice(0, 8).map((d) => ({ label: d.titel, detail: d.pfad || d.dateiname, href: `/internal/documents/${d.id}` }))
+}
+
 void startIntern(
   'Dokumente',
-  [
+  () => [
     {
       label: 'Arbeit',
       items: [
@@ -409,7 +419,7 @@ void startIntern(
       ],
     },
     { label: 'Verwaltung', roles: [ADMIN], items: [{ href: '/internal/admin', label: 'Freigaben' }] },
-    opsNav([OPS]),
+    opsNav([OPS], failed),
   ],
   [
     { path: '/internal', render: () => html`<dk-start></dk-start>` },
@@ -421,4 +431,11 @@ void startIntern(
     ...opsRoutes(false, false),
   ],
   [SIGNED_IN],
+  {
+    refresh: async () => {
+      if (hasRole(OPS)) failed = await failedMails().catch(() => 0)
+    },
+    search: () => html`<fv-suchfeld label="Dokumente suchen" hideLabel clear placeholder="Suche: Titel, Schlagwort, Dateiname ( / )" .load=${docHits}
+      @hit=${(e: CustomEvent<Hit>) => navigate(e.detail.href!)} @query=${(e: CustomEvent<string>) => navigate(`/internal/search${query({ q: e.detail })}`)}></fv-suchfeld>`,
+  },
 )

@@ -1,11 +1,11 @@
 import '../../ui/src/styles.css'
 import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
-import { api } from '../../ui/src/api'
+import { api, hasRole } from '../../ui/src/api'
 import { Page, startIntern, stamp } from '../../ui/src/page'
 import { navigate } from '../../ui/src/router'
 import { instant, localInput, fromLocalInput } from '../../ui/src/format'
-import { defineOps, opsRoutes, opsNav } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav, failedMails } from '../../ui/src/ops'
 import { confirmDialog } from '../../ui/src/feedback'
 import type { Field } from './public'
 
@@ -179,12 +179,14 @@ class AbResults extends Page {
 for (const [n, c] of [['ab-liste', AbList], ['ab-editor', AbEditor], ['ab-auswertung', AbResults]] as const) customElements.define(n, c)
 defineOps([OPS])
 
+let failed = 0
+
 void startIntern(
   'Umfragen',
-  [
+  () => [
     { label: 'Arbeit', roles: [EDITOR], items: [{ href: '/internal/', label: 'Umfragen' }] },
     { label: 'Einstellungen', roles: [EDITOR], items: [{ href: '/internal/texts', label: 'Texte' }] },
-    opsNav([OPS]),
+    opsNav([OPS], failed),
   ],
   [
     { path: '/internal', render: () => html`<ab-liste></ab-liste>` },
@@ -194,4 +196,9 @@ void startIntern(
     ...opsRoutes(false, true),
   ],
   [EDITOR, OPS],
+  {
+    refresh: async () => {
+      if (hasRole(OPS)) failed = await failedMails().catch(() => 0)
+    },
+  },
 )

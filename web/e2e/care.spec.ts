@@ -127,5 +127,5 @@ test('internal area on a phone: the menu opens as a drawer', async ({ page }) =>
   await mockApi(page, { 'GET /internal/me': me(['betreuung-leitung']), 'GET /internal/today': { datum: '2027-03-01', naechste_ferientage: [] } })
   await page.goto('/internal/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await phoneNav(page, 'Ferien')
+  await phoneNav(page, 'Zeiträume')
 })

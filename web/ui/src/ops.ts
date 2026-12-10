@@ -10,7 +10,7 @@ import { badge, toolbar, searchField, filterChips, queryState, writeQuery, debou
 import { mailError } from './labels'
 import type { Column, FvDialog } from './elements'
 
-export { opsNav } from './betrieb'
+export { opsNav, failedMails } from './betrieb'
 
 /** opsRoles may retry deliveries; set by defineOps. */
 let opsRoles: string[] = []

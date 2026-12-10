@@ -2,12 +2,14 @@ import '../../ui/src/styles.css'
 import '../../ui/src/intern.css'
 import { html, nothing } from 'lit'
 import { api, query, hasRole, requestKey, ApiError } from '../../ui/src/api'
-import { Page, startIntern, stamp } from '../../ui/src/page'
+import { Page, startIntern, stamp, shared, asError, errorContent } from '../../ui/src/page'
 import { day, instant, today } from '../../ui/src/format'
 import { navigate } from '../../ui/src/router'
 import { badge, toolbar, searchField, filterChips, queryState, writeQuery, debounce } from '../../ui/src/list'
 import { actionLabel, fieldLabels } from '../../ui/src/labels'
-import { defineOps, opsRoutes, opsNav, FvTexts } from '../../ui/src/ops'
+import { defineOps, opsRoutes, opsNav, failedMails, FvTexts } from '../../ui/src/ops'
+import type { Hit } from '../../ui/src/search'
+import '../../ui/src/search'
 import { toast, confirmDialog } from '../../ui/src/feedback'
 import type { Column } from '../../ui/src/elements'
 import { emptyPerson, roleLabel, masked, val, type Person, type Relative } from './forms'
@@ -49,22 +51,60 @@ interface Duplicate {
   grund: string
 }
 
+interface Overview {
+  offene_antraege: number
+  offene_kuendigungen: number
+  mitglieder: number
+  zustellfehler: number
+  anstehende_austritte: MemberRow[]
+}
+/** overview is shared by the start page and the sidebar counters, so a start asks only once. */
+const overview = shared(() => api.get<Overview>('/internal/overview'))
+
+/** block shows one list of the start page, or its own load error, so one failed list keeps the rest. */
+function block<T>(title: string, rows: T[] | Error | null, all: string, allLabel: string, none: string, table: (rows: T[]) => unknown) {
+  return html`<div class="block-head"><h2>${title}${Array.isArray(rows) ? ` (${rows.length})` : ''}</h2><a href=${all}>${allLabel}</a></div>
+    ${rows instanceof Error
+      ? html`<fv-meldung kind="fehler">${errorContent(rows as ApiError)}</fv-meldung>`
+      : rows === null
+        ? nothing
+        : rows.length === 0
+          ? html`<p class="empty-note">${none}</p>`
+          : table(rows)}`
+}
+
 class MvOverview extends Page {
-  d: { offene_antraege: number; offene_kuendigungen: number; mitglieder: number; zustellfehler: number; anstehende_austritte: MemberRow[] } | null = null
+  d: Overview | null = null
+  apps: AppRow[] | Error | null = null
+  cancels: Cancellation[] | Error | null = null
   async load() {
-    this.d = await api.get('/internal/overview')
+    const lists = Promise.all([
+      api.get<AppRow[]>('/internal/applications').then((r) => r.filter(openApp), asError),
+      api.get<Cancellation[]>('/internal/cancellations').then((r) => r.filter(openCancel), asError),
+    ])
+    this.d = await overview()
+    ;[this.apps, this.cancels] = await lists
   }
   view() {
     const d = this.d!
     return html`<h1>Übersicht</h1>${stamp()}
-      <div class="cards">
-        <div class="card"><h2>Offene Anträge</h2><p class="figure">${d.offene_antraege}</p><a href="/internal/applications">Anträge</a></div>
-        <div class="card"><h2>Offene Kündigungen</h2><p class="figure">${d.offene_kuendigungen}</p><a href="/internal/cancellations">Kündigungen</a></div>
-        <div class="card"><h2>Mitglieder</h2><p class="figure">${d.mitglieder}</p><a href="/internal/members">Mitgliederliste</a></div>
-        ${d.zustellfehler ? html`<div class="card"><h2>Zustellfehler</h2><p class="figure full">${d.zustellfehler}</p>${hasRole(...OPS) ? html`<a href="/internal/ops">Betrieb</a>` : nothing}</div>` : nothing}
-      </div>
-      <h2>Austritte in den nächsten 60 Tagen</h2>
-      ${d.anstehende_austritte.length === 0 ? html`<p>Keine.</p>` : html`<ul>${d.anstehende_austritte.map((m) => html`<li>${day(m.austritt_am!)}: <a href=${`/internal/members/${m.id}`}>${m.nachname}, ${m.vorname}</a> (${m.mitgliedsnummer})</li>`)}</ul>`}`
+      <p class="quick no-print">
+        <a class="button" href="/internal/members/new">Papierantrag erfassen</a>
+        <a class="button" href="/internal/cancellations/new">Papierkündigung erfassen</a>
+        <a class="button" href="/internal/mailings/new">Neue Rundmail</a>
+      </p>
+      ${d.zustellfehler
+        ? html`<fv-meldung kind="warnung">${d.zustellfehler === 1 ? '1 Mail konnte' : `${d.zustellfehler} Mails konnten`} nicht zugestellt werden.
+            ${hasRole(...OPS) ? html`<a href="/internal/ops/outbox">Postausgang ansehen</a>` : 'Bitte die Betriebsgruppe informieren.'}</fv-meldung>`
+        : nothing}
+      ${block('Offene Anträge', this.apps, '/internal/applications', 'Alle Anträge', 'Keine offenen Anträge.', (rows) => html`<fv-tabelle label="Offene Anträge"
+          .rowKey=${(a: AppRow) => a.id} .rowHref=${(a: AppRow) => `/internal/applications/${a.id}`} .columns=${appColumns} .rows=${rows}></fv-tabelle>`)}
+      ${block('Offene Kündigungen', this.cancels, '/internal/cancellations', 'Alle Kündigungen', 'Keine offenen Kündigungen.', (rows) => html`<fv-tabelle label="Offene Kündigungen"
+          .rowKey=${(c: Cancellation) => c.id} .rowHref=${(c: Cancellation) => `/internal/cancellations/${c.id}`} .columns=${cancelColumns} .rows=${rows}></fv-tabelle>`)}
+      <div class="block-head"><h2>Austritte in den nächsten 60 Tagen (${d.anstehende_austritte.length})</h2><span>Mitglieder gesamt: ${d.mitglieder}</span></div>
+      ${d.anstehende_austritte.length === 0
+        ? html`<p class="empty-note">Keine Austritte in den nächsten 60 Tagen.</p>`
+        : html`<ul>${d.anstehende_austritte.map((m) => html`<li>${day(m.austritt_am!)} <a href=${`/internal/members/${m.id}`}>${m.nachname}, ${m.vorname}</a> (${m.mitgliedsnummer})</li>`)}</ul>`}`
   }
 }
 
@@ -598,16 +638,27 @@ for (const [n, c] of [
 defineOps(OPS)
 FvTexts.labels = { privacy: 'Datenschutzhinweise', mandate: 'Mandatstext', application_notice: 'Hinweis Beitrittsformular', cancellation_notice: 'Hinweis Kündigungsformular' }
 
+const counts = { antraege: 0, kuendigungen: 0, fehler: 0 }
+
+/** memberHits are the suggestions of the header search: up to 8 members, then the way to the former members. */
+async function memberHits(q: string): Promise<Hit[]> {
+  const r = await api.get<{ eintraege: MemberRow[] }>(`/internal/members${query({ suche: q, seite: '1', groesse: '8' })}`)
+  return [
+    ...r.eintraege.map((m) => ({ label: `${m.nachname}, ${m.vorname}`, detail: `Nr. ${m.mitgliedsnummer} · ${m.ort}`, href: `/internal/members/${m.id}` })),
+    { label: 'In Ehemaligen suchen', detail: `‚${q}‘`, href: `/internal/former${query({ suche: q })}` },
+  ]
+}
+
 void startIntern(
   'Mitglieder intern',
-  [
+  () => [
     {
       label: 'Arbeit',
       roles: BOARD,
       items: [
         { href: '/internal/', label: 'Übersicht' },
-        { href: '/internal/applications', label: 'Anträge' },
-        { href: '/internal/cancellations', label: 'Kündigungen' },
+        { href: '/internal/applications', label: 'Anträge', count: counts.antraege },
+        { href: '/internal/cancellations', label: 'Kündigungen', count: counts.kuendigungen },
         { href: '/internal/members', label: 'Mitglieder' },
         { href: '/internal/former', label: 'Ehemalige' },
       ],
@@ -620,7 +671,7 @@ void startIntern(
         { href: '/internal/texts', label: 'Texte' },
       ],
     },
-    opsNav(OPS),
+    opsNav(OPS, counts.fehler),
   ],
   [
     { path: '/internal', render: () => html`<mv-uebersicht></mv-uebersicht>` },
@@ -636,4 +687,20 @@ void startIntern(
     ...opsRoutes(true, true),
   ],
   [...BOARD, ...OPS],
+  {
+    refresh: async () => {
+      const [o, f] = await Promise.all([
+        hasRole(...BOARD) ? overview().catch(() => null) : null,
+        hasRole(...OPS) ? failedMails().catch(() => 0) : 0,
+      ])
+      if (o) Object.assign(counts, { antraege: o.offene_antraege, kuendigungen: o.offene_kuendigungen })
+      counts.fehler = f
+    },
+    search: () =>
+      hasRole(...BOARD)
+        ? html`<fv-suchfeld label="Mitglieder suchen" hideLabel clear placeholder="Suche: Name, Nummer, E-Mail, Ort ( / )" .load=${memberHits}
+            @hit=${(e: CustomEvent<Hit>) => navigate(e.detail.href!)}
+            @query=${(e: CustomEvent<string>) => navigate(`/internal/members${query({ suche: e.detail })}`)}></fv-suchfeld>`
+        : html``,
+  },
 )

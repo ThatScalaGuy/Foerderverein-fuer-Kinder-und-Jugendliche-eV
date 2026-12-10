@@ -125,9 +125,14 @@ const tabs = [
   { href: '/internal/ops/log', label: 'Protokoll' },
 ]
 
-/** opsNav is the dark "Betrieb" block of the sidebar. */
-export function opsNav(roles: string[]): NavGroup {
-  return { label: 'Betrieb', roles, variant: 'ops', items: tabs }
+/** opsNav is the dark "Betrieb" block of the sidebar. failed is the number of mails that could not be sent. */
+export function opsNav(roles: string[], failed = 0): NavGroup {
+  return { label: 'Betrieb', roles, variant: 'ops', items: tabs.map((t) => (t.label === 'Postausgang' ? { ...t, count: failed } : t)) }
+}
+
+/** failedMails counts the mails that wait for a new try or were given up, for the sidebar. */
+export async function failedMails(): Promise<number> {
+  return failedCount(await api.get<Ops>('/internal/ops'))
 }
 
 /** OpsPage draws the band and the tabs above every operations page. */

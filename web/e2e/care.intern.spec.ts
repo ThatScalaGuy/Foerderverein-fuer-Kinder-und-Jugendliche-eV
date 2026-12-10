@@ -50,20 +50,52 @@ test('holiday period settings: reminder and confirmation by link are sent', asyn
 const today = { datum: '2027-03-01', naechste_ferientage: [] }
 
 for (const [who, rollen, seen, hidden] of [
-  ['team', ['betreuung-team'], ['Heute', 'Mittag', 'Ferien'], ['Rundmail', 'Texte', 'Status']],
-  ['lead', ['betreuung-leitung'], ['Heute', 'Rundmail', 'Texte'], ['Status']],
-  ['ops', ['betreuung-team', 'betreuung-betrieb'], ['Heute', 'Status'], ['Rundmail', 'Texte']],
+  ['team', ['betreuung-team'], ['Heute', 'Tagesliste', 'Essensmengen', 'Belegung', 'Buchungen'], ['Einstellungen', 'Rundmail', 'Texte', 'Status']],
+  ['lead', ['betreuung-leitung'], ['Heute', 'Tagesliste', 'Rundmail', 'Texte'], ['Status']],
+  ['ops', ['betreuung-team', 'betreuung-betrieb'], ['Heute', 'Status'], ['Einstellungen', 'Rundmail', 'Texte']],
 ] as const) {
   test(`sidebar shows only what the ${who} may use`, async ({ page }) => {
-    await mockApi(page, { 'GET /internal/me': me([...rollen]), 'GET /internal/today': today })
+    await mockApi(page, {
+      'GET /internal/me': me([...rollen]), 'GET /internal/today': today,
+      'GET /internal/lunch/school-years': [year], 'GET /internal/holiday/periods': [holiday],
+      'GET /internal/lunch/school-years/2027-28/registrations': regs,
+    })
     await page.goto('/internal/')
     const nav = page.getByRole('navigation', { name: 'Hauptmenü' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(nav.getByText('Schuljahr 2027/28 · wechseln')).toBeVisible()
+    await expect(nav.getByText('Sommerferien 2027 · wechseln')).toBeVisible()
     for (const l of seen) await expect(nav.getByRole('link', { name: l, exact: true })).toBeVisible()
     for (const l of hidden) await expect(nav.getByRole('link', { name: l, exact: true })).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: 'Einstellungen', exact: true })).toHaveCount(who === 'lead' ? 2 : 0)
     await expect(nav.getByRole('list', { name: 'Betrieb' })).toHaveCount(hidden.includes('Status') ? 0 : 1)
   })
 }
+
+test('sidebar: the year in the address wins and stays chosen in this tab; the counter follows it', async ({ page }) => {
+  const old = { ...year, id: 'y0', kennung: '2026-27', bezeichnung: 'Schuljahr 2026/27', beginn: '2026-09-14', ende: '2027-07-30' }
+  await mockApi(page, {
+    'GET /internal/me': lead, 'GET /internal/today': today,
+    'GET /internal/lunch/school-years': [old, year], 'GET /internal/holiday/periods': [],
+    'GET /internal/lunch/school-years/2026-27': old,
+    'GET /internal/lunch/school-years/2026-27/registrations': [regs[0]],
+    'GET /internal/lunch/school-years/2027-28/registrations': regs,
+  })
+  await page.goto('/internal/')
+  const nav = page.getByRole('navigation', { name: 'Hauptmenü' })
+  // 2026/27 runs today, so it is the default.
+  await expect(nav.getByText('Schuljahr 2026/27 · wechseln')).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Anmeldungen 1 offen' })).toBeVisible()
+  await page.goto('/internal/lunch/2027-28/registrations?status=eingegangen')
+  await expect(nav.getByText('Schuljahr 2027/28 · wechseln')).toBeVisible()
+  await expect(nav.getByRole('link', { name: /^Anmeldungen/ })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Anmeldungen 3 offen' })).toBeVisible()
+  await page.goto('/internal/')
+  await expect(nav.getByText('Schuljahr 2027/28 · wechseln')).toBeVisible()
+  await expect(nav.getByRole('link', { name: /^Anmeldungen/ })).toHaveAttribute('href', '/internal/lunch/2027-28/registrations')
+  // Without a period the group links to the list of all periods.
+  await expect(nav.getByRole('link', { name: 'Zeiträume', exact: true })).toBeVisible()
+})
 
 test('a load error can be retried with one click', async ({ page }) => {
   await loadErrorRetry(page, { 'GET /internal/me': lead, 'GET /internal/today': today }, 'GET /internal/today', '/internal/', 'Heute')
@@ -178,4 +210,52 @@ test('a new holiday period is created in a dialog and opens its page', async ({ 
   await d.getByRole('button', { name: 'Zeitraum anlegen' }).click()
   await expect(page).toHaveURL(/\/internal\/holiday\/ostern-2028$/)
   expect(created).toEqual({ kennung: 'ostern-2028', bezeichnung: 'Osterferien 2028' })
+})
+
+test('Heute: new registrations of a year that has not begun, next holiday day list in 1 click (K7)', async ({ page }) => {
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/today': { datum: '2027-03-01', naechste_ferientage: [{ id: 'd1', datum: '2027-08-02', zeitraum: 'Sommerferien 2027', kapazitaet: 10, gebucht: 10 }] },
+    'GET /internal/lunch/school-years': [year, { ...year, id: 'y9', kennung: '2025-26', bezeichnung: 'Schuljahr 2025/26', status: 'archiviert' }],
+    'GET /internal/lunch/school-years/2027-28/registrations': regs.slice(0, 2),
+    'GET /internal/holiday/periods': [holiday],
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/holiday/day-list': { datum: '2027-08-02', zeitraum: 'Sommerferien 2027', kapazitaet: 10, gebucht: 10, frei: 0, erstellt: '2027-07-01T08:00:00Z', teilnehmer: [] },
+  })
+  await page.goto('/internal/')
+  const fresh = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Neue Anmeldungen' }) })
+  await expect(fresh).toContainText('2 in Schuljahr 2027/28')
+  await expect(fresh).not.toContainText('2025/26')
+  await expect(fresh.getByRole('link', { name: /Prüfen/ })).toHaveAttribute('href', '/internal/lunch/2027-28/registrations?status=eingegangen')
+  await expect(page.getByRole('link', { name: 'Anmeldung erfassen' })).toHaveAttribute('href', '/internal/lunch/2027-28/registrations/new')
+  await expect(page.getByRole('link', { name: 'Ferienbuchung erfassen' })).toHaveAttribute('href', '/internal/holiday/sommer/bookings/new')
+  await expect(page.getByText('voll', { exact: true })).toBeVisible()
+  const next = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Nächster Ferientag' }) })
+  await next.getByRole('link', { name: /Tagesliste/ }).click()
+  await expect(page).toHaveURL(/\/internal\/holiday\/sommer\/day\/2027-08-02$/)
+})
+
+test('header search finds children in lunch and holiday care and opens the hit', async ({ page }) => {
+  const asked: string[] = []
+  const log = (json: unknown) => (route: Route) => (asked.push(new URL(route.request().url()).pathname + new URL(route.request().url()).search), route.fulfill({ json }))
+  await mockApi(page, {
+    'GET /internal/me': lead, 'GET /internal/today': today,
+    'GET /internal/lunch/school-years': [year], 'GET /internal/holiday/periods': [holiday],
+    'GET /internal/lunch/school-years/2027-28/registrations': log([regs[0]]),
+    'GET /internal/holiday/periods/sommer/bookings': log([booking('7', 'Muster')]),
+    'GET /internal/holiday/periods/sommer': holiday,
+    'GET /internal/holiday/bookings/7': { id: '7' },
+  })
+  await page.goto('/internal/')
+  await expect(page.getByRole('navigation', { name: 'Hauptmenü' }).getByText('Sommerferien 2027 · wechseln')).toBeVisible()
+  asked.length = 0
+  const box = page.getByRole('combobox', { name: 'Kinder suchen' })
+  await box.click()
+  await box.pressSequentially('mu')
+  const hits = page.getByRole('listbox', { name: 'Treffer: Kinder suchen' })
+  await expect(hits.getByRole('option', { name: /Muster, Mia/ })).toContainText('Mittag · 2b')
+  await expect(hits.getByRole('option', { name: /Muster, Ben/ })).toContainText('Ferien · Nr. B-7')
+  expect(asked.sort()).toEqual(['/api/v1/internal/holiday/periods/sommer/bookings?kind=mu', '/api/v1/internal/lunch/school-years/2027-28/registrations?kind=mu'])
+  await hits.getByRole('option', { name: /Muster, Ben/ }).click()
+  await expect(page).toHaveURL(/\/internal\/holiday\/sommer\/bookings\/7$/)
 })

@@ -330,6 +330,79 @@ test('ops: retention dialog starts clean, partial bulk retry reports and reloads
   await expect(page.locator('.top-error, .action-error')).toContainText('Der Dienst antwortet gerade nicht.')
 })
 
+test('header search: "/" focuses it, typing shows hits, Enter opens the record (K3: no click)', async ({ page }) => {
+  const asked: string[] = []
+  const row = { id: 'm1', mitgliedsnummer: 112, vorname: 'Max', nachname: 'Muster', strasse: 'Weg 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', eintritt_am: '2020-01-01', status: 'aktiv' }
+  await mockApi(page, {
+    'GET /internal/me': board, 'GET /internal/overview': overview, 'GET /internal/applications': [], 'GET /internal/cancellations': [],
+    'GET /internal/members': (route: Route) => {
+      asked.push(new URL(route.request().url()).search)
+      return route.fulfill({ json: { eintraege: [row], gesamt: 1 } })
+    },
+    'GET /internal/members/m1': { mitglied: row, notiz: '', angehoerige: [], kuendigungen: null },
+  })
+  await page.goto('/internal/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Übersicht' })).toBeVisible()
+  await page.keyboard.press('/')
+  const box = page.getByRole('combobox', { name: 'Mitglieder suchen' })
+  await expect(box).toBeFocused()
+  await page.keyboard.type('mus')
+  const hits = page.getByRole('listbox', { name: 'Treffer: Mitglieder suchen' })
+  await expect(hits.getByRole('option', { name: /Muster, Max/ })).toContainText('Nr. 112 · Margetshöchheim')
+  await expect(hits.getByRole('option', { name: /In Ehemaligen suchen/ })).toBeVisible()
+  expect(asked).toEqual(['?suche=mus&seite=1&groesse=8'])
+  await page.keyboard.press('ArrowDown')
+  await expect(box).toHaveAttribute('aria-activedescendant', /-0$/)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/internal\/members\/m1$/)
+})
+
+test('header search: Enter without a choice opens the full list with the text, a click on a hit opens it (K3: 2 clicks)', async ({ page }) => {
+  const row = { id: 'm1', mitgliedsnummer: 112, vorname: 'Max', nachname: 'Muster', strasse: 'Weg 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', eintritt_am: '2020-01-01', status: 'aktiv' }
+  await mockApi(page, {
+    'GET /internal/me': board, 'GET /internal/overview': overview, 'GET /internal/applications': [], 'GET /internal/cancellations': [],
+    'GET /internal/members': { eintraege: [row], gesamt: 1 },
+    'GET /internal/members/m1': { mitglied: row, notiz: '', angehoerige: [], kuendigungen: null },
+  })
+  await page.goto('/internal/')
+  const box = page.getByRole('combobox', { name: 'Mitglieder suchen' })
+  await box.click()
+  await box.pressSequentially('mus')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/internal\/members\?suche=mus$/)
+  await expect(page.getByRole('searchbox', { name: /^Suche/ })).toHaveValue('mus')
+  await box.click()
+  await box.fill('')
+  await box.pressSequentially('max')
+  await page.getByRole('option', { name: /Muster, Max/ }).click()
+  await expect(page).toHaveURL(/\/internal\/members\/m1$/)
+})
+
+test('overview: open applications and cancellations as lists, counters in the sidebar, a failed list keeps the rest', async ({ page }) => {
+  const app = { id: 'a1', vorname: 'Eva', nachname: 'Beispiel', plz: '97070', ort: 'Würzburg', status: 'in_pruefung', eingang: '2027-03-01T08:00:00Z' }
+  await mockApi(page, {
+    'GET /internal/me': me(['mitglied-vorstand', 'mitglied-betrieb'], 'Anna'),
+    'GET /internal/overview': { ...overview, offene_antraege: 3, offene_kuendigungen: 1, zustellfehler: 2, mitglieder: 214 },
+    'GET /internal/applications': [app, { ...app, id: 'a2', nachname: 'Fertig', status: 'aufgenommen' }],
+    'GET /internal/cancellations': (route: Route) => route.fulfill({ status: 503, json: { fehler: 'stoerung', meldung: 'Störung.' } }),
+    'GET /internal/ops': { postausgang: [{ status: 'failed', anzahl: 1 }, { status: 'abandoned', anzahl: 1 }], fristen: [], sitzungen: [] },
+  })
+  await page.goto('/internal/')
+  await expect(page.getByRole('heading', { name: 'Offene Anträge (1)' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Beispiel, Eva' })).toHaveAttribute('href', '/internal/applications/a1')
+  await expect(page.getByRole('link', { name: 'Fertig, Eva' })).toHaveCount(0)
+  await expect(page.getByText('Der Dienst antwortet gerade nicht.')).toBeVisible()
+  await expect(page.getByText('2 Mails konnten nicht zugestellt werden.')).toBeVisible()
+  await expect(page.getByText('Mitglieder gesamt: 214')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: 'Hauptmenü' })
+  await expect(nav.getByRole('link', { name: 'Anträge 3 offen' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Kündigungen 1 offen' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Postausgang 2 offen' })).toBeVisible()
+  // Quick actions: paper application in 1 click.
+  await page.getByRole('link', { name: 'Papierantrag erfassen' }).click()
+  await expect(page).toHaveURL(/\/internal\/members\/new$/)
+})
+
 test('members list: search and status go to the server and stay in the address', async ({ page }) => {
   const asked: string[] = []
   const row = { id: 'm1', mitgliedsnummer: 12, vorname: 'Max', nachname: 'Muster', strasse: 'Weg 1', plz: '97276', ort: 'Margetshöchheim', email: 'max@example.org', eintritt_am: '2020-01-01', status: 'aktiv', austritt_am: '' }
@@ -344,7 +417,7 @@ test('members list: search and status go to the server and stay in the address',
   await page.goto('/internal/members')
   await expect(page.getByRole('link', { name: 'Muster, Max' })).toBeVisible()
   await page.getByRole('radio', { name: 'Aktiv' }).check()
-  await page.getByLabel('Suche').fill('mus')
+  await page.getByRole('searchbox', { name: /^Suche/ }).fill('mus')
   await expect.poll(() => asked.at(-1)).toBe('?suche=mus&status=aktiv&sortierung=nachname')
   await expect(page).toHaveURL(/status=aktiv/)
   await expect(page).toHaveURL(/suche=mus/)
@@ -352,7 +425,7 @@ test('members list: search and status go to the server and stay in the address',
   await page.getByRole('link', { name: 'Muster, Max' }).click()
   await expect(page).toHaveURL(/\/internal\/members\/m1$/)
   await page.goBack()
-  await expect(page.getByLabel('Suche')).toHaveValue('mus')
+  await expect(page.getByRole('searchbox', { name: /^Suche/ })).toHaveValue('mus')
   await expect(page.getByRole('radio', { name: 'Aktiv' })).toBeChecked()
 })
 

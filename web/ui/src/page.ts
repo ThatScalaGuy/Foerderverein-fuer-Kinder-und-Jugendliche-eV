@@ -189,6 +189,8 @@ export interface NavGroup {
   items: NavItem[]
   roles?: string[]
   variant?: 'ops'
+  /** note stands under the title, e.g. the chosen school year with a link to change it. */
+  note?: TemplateResult
 }
 
 const allowed = (roles?: string[]) => !roles || hasRole(...roles)
@@ -276,7 +278,7 @@ export async function startIntern(service: string, nav: NavGroup[] | (() => NavG
         <nav slot="nav" class="side-nav" aria-label="Hauptmenü">
           ${groups.map(
             (g, i) => html`<div class="nav-group ${g.variant ?? ''}">
-              <span class="nav-title" id=${`nav-${i}`}>${g.label}</span>
+              <span class="nav-title" id=${`nav-${i}`}>${g.label}</span>${g.note ? html`<span class="nav-note">${g.note}</span>` : nothing}
               <ul aria-labelledby=${`nav-${i}`}>
                 ${g.items.map((n) => html`<li><a href=${n.href} aria-current=${isActive(n, p) ? 'page' : 'false'}>${n.label}${n.count ? html` <span class="nav-count">${n.count}<span class="visually-hidden"> offen</span></span>` : nothing}</a></li>`)}
               </ul>
@@ -299,6 +301,12 @@ export async function startIntern(service: string, nav: NavGroup[] | (() => NavG
     document.addEventListener('fv-changed', again)
     again()
   }
+}
+
+/** shared lets the frame and a page that ask the same thing at the same moment use one request. */
+export function shared<T>(fn: () => Promise<T>): () => Promise<T> {
+  let p: Promise<T> | null = null
+  return () => (p ??= fn().finally(() => (p = null)))
 }
 
 /** trapField is the hidden "webseite" field. People never see it; bots that fill every input do, and the server rejects them. */

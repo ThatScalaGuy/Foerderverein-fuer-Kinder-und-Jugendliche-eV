@@ -89,3 +89,30 @@ table.list tr[aria-selected="true"] td { background: #e6f0fa; }
 /* Text button */
 button.link { background: none; border: none; padding: 0.2rem 0; min-height: var(--fv-target); color: var(--fv-primary); text-decoration: underline; }
 .empty-note { color: var(--fv-muted); }
+
+/* Header search (fv-suchfeld) */
+.header-search { flex: 1 1 24rem; max-width: 34rem; }
+.search-box { position: relative; }
+.search-box input { width: 100%; min-height: 2.6rem; padding: 0.3rem 0.7rem; border: 1px solid var(--fv-line); border-radius: var(--fv-radius); font: inherit; color: var(--fv-text); background: #fff; }
+.search-box [role="listbox"] { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 30; margin: 0; padding: 0.25rem 0; list-style: none; background: #fff; color: var(--fv-text); border: 1px solid var(--fv-line); border-radius: var(--fv-radius); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); max-height: 70vh; overflow-y: auto; }
+.search-box [role="listbox"][hidden] { display: none; }
+.search-box [role="option"] { padding: 0.5rem 0.75rem; cursor: pointer; min-height: var(--fv-target); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; }
+.search-box [role="option"][aria-selected="true"], .search-box [role="option"]:hover { background: #e6f0fa; }
+.search-box .hit-label { font-weight: 600; }
+.search-box .hit-detail { color: var(--fv-muted); font-size: var(--fv-text-small); }
+.search-box .none { padding: 0.5rem 0.75rem; color: var(--fv-muted); }
+
+/* Sidebar: current school year or period under the group title */
+.nav-note { display: block; padding: 0 var(--fv-space-4) var(--fv-space-1); font-size: var(--fv-text-small); color: var(--fv-text); }
+.nav-group .nav-note a { display: inline; min-height: 0; padding: 0; border: none; color: var(--fv-primary); text-decoration: underline; }
+
+/* Start pages */
+.quick { display: flex; flex-wrap: wrap; gap: var(--fv-space-2); margin: var(--fv-space-3) 0 var(--fv-space-4); }
+.block-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--fv-space-2); margin-top: var(--fv-space-5); }
+.block-head h2 { margin: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--fv-space-3); margin: var(--fv-space-3) 0; }
+.tiles .card { margin: 0; }
+.tiles .card h2 { font-size: 1rem; margin: 0 0 var(--fv-space-2); }
+.day-group { margin: var(--fv-space-2) 0; }
+.day-group h3 { font-size: 1rem; margin: var(--fv-space-3) 0 var(--fv-space-1); }
+fv-meldung[kind="warnung"] { border-color: var(--fv-warn); background: var(--fv-warn-bg); }
