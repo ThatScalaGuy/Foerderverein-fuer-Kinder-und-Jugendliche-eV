@@ -1,13 +1,12 @@
 import '../../ui/src/styles.css'
 import { html, nothing } from 'lit'
 import { api, requestKey, ApiError } from '../../ui/src/api'
-import { Page, startPublic, asError, stepOf, trapField, onlyFieldErrors } from '../../ui/src/page'
+import { Page, startPublic } from '../../ui/src/page'
 import { SectionForm, type SectionDef } from '../../ui/src/sections'
 import { navigate } from '../../ui/src/router'
-import { pageMessage } from '../../ui/src/errors'
 import { day, instant, today, weekdayDay } from '../../ui/src/format'
-import { contactSummary, emptyEntry, entryBody, entrySummary, missing, type Entry } from './entry'
-import { mealsSummary, planErrors, timesSummary, type Offer, type Plan, type Day } from './plan'
+import { contactSummary, emptyEntry, entryBody, missing, type Entry } from './entry'
+import { choiceErrors, choiceSummary, commonPick, mealsSummary, planErrors, shortDay, timesSummary, type Choice, type Offer, type Plan, type Day } from './plan'
 
 interface Text {
   fassung: number
@@ -74,50 +73,6 @@ class BtList extends Page {
   }
   view() {
     return html`<h1>${this.kind === 'mittag' ? 'Mittagsbetreuung' : 'Ferienbetreuung'}</h1><div class="cards">${overview(this.kind, this.data!)}</div>`
-  }
-}
-
-/** Common flow: input steps, review, binding result. The request key lives until the result. */
-abstract class Form extends Page {
-  static properties = { slug: {} }
-  declare slug: string
-  step = 0
-  key = requestKey()
-  trap = ''
-  entry: Entry = emptyEntry()
-  consent = false
-  errors: Record<string, string> = {}
-  sending = false
-  abstract steps: string[]
-  go(step: number) {
-    this.step = step
-    this.requestUpdate()
-    window.scrollTo(0, 0)
-  }
-  next(errors: Record<string, string>) {
-    this.errors = errors
-    if (Object.keys(errors).length === 0) this.go(this.step + 1)
-    else this.requestUpdate()
-  }
-  nav(nextLabel = 'Weiter') {
-    return html`${trapField(this)}<p class="buttons">
-      ${this.step > 0 ? html`<button type="button" @click=${() => this.go(this.step - 1)}>Zurück</button>` : nothing}
-      <button type="submit" class="primary" ?disabled=${this.sending}>${nextLabel}</button>
-    </p>`
-  }
-  /** sibling starts the next child: contacts and choices stay until the page is closed. */
-  sibling(childStep: number) {
-    this.entry = { ...this.entry, kind: { vorname: '', nachname: '', klasse: this.entry.kind.klasse }, bemerkung: '' }
-    this.key = requestKey()
-    this.consent = false
-    this.actionError = null
-    this.go(childStep)
-  }
-  privacy(text?: Text) {
-    return html`${text?.inhalt ? html`<details><summary>Datenschutzhinweise lesen</summary><pre class="text">${text.inhalt}</pre></details>` : nothing}
-      <label class="check"><input type="checkbox" .checked=${this.consent} @change=${(e: Event) => (this.consent = (e.target as HTMLInputElement).checked)} />
-        <span>Ich habe die Datenschutzhinweise gelesen.</span></label>
-      ${this.errors['datenschutz'] ? html`<p class="error-text">Bitte bestätigen Sie die Datenschutzhinweise.</p>` : nothing}`
   }
 }
 
@@ -235,127 +190,173 @@ interface BookingResult {
   bestaetigen_bis?: string
 }
 
-class BtHolidayForm extends Form {
+const berlinTime = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
+
+class BtHolidayForm extends SectionForm {
+  static properties = { slug: {} }
+  declare slug: string
   period: Holiday | null = null
   days: Day[] = []
-  choice = new Map<string, string>()
+  choice: Choice = new Map()
   waitlist = false
+  entry: Entry = emptyEntry()
   result: BookingResult | null = null
-  full: string[] = []
-  steps = ['Tage', 'Kind', 'Kontakte', 'Prüfen', 'Ergebnis']
+  word = 'Die Buchung'
+  submitLabel = 'Verbindlich buchen'
+  /** asOf is the time of the last fetch of free places; stale is true when the last refresh failed. */
+  asOf = ''
+  stale = false
+  notice = ''
+  changed = new Set<string>()
+  private timer = 0
+  private onVisible = () => {
+    if (document.visibilityState === 'visible' && this.open === 'tage' && !this.result) void this.refresh()
+  }
+  connectedCallback() {
+    super.connectedCallback()
+    // Free places change while parents fill in the form: refresh every minute while the days are open (B8).
+    this.timer = window.setInterval(() => this.onVisible(), 60_000)
+    document.addEventListener('visibilitychange', this.onVisible)
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    clearInterval(this.timer)
+    document.removeEventListener('visibilitychange', this.onVisible)
+  }
   async load() {
     const s = encodeURIComponent(this.slug)
     ;[this.period, this.days] = await Promise.all([api.get<Holiday>(`/ferien/${s}`), api.get<Day[]>(`/ferien/${s}/tage`)])
+    this.asOf = berlinTime.format(new Date())
   }
   hasData() {
     return !!this.period
   }
-  private async send() {
-    this.sending = true
-    this.actionError = null
-    this.requestUpdate()
+  privacyText() {
+    return this.period?.datenschutz
+  }
+  private get onWaitlist() {
+    return !!this.period?.warteliste && this.waitlist
+  }
+  /** refresh loads the free places again. A failure keeps the old numbers and says so. */
+  async refresh() {
+    let days: Day[]
     try {
-      this.result = await api.post<BookingResult>(`/ferien/${encodeURIComponent(this.slug)}/buchungen`, {
-        vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry),
-        tage: [...this.choice].map(([tag, ende]) => ({ tag, ende })),
-        warteliste: this.waitlist || undefined,
-        datenschutz_fassung: this.period!.datenschutz?.fassung ?? 0,
-      })
-      this.go(4)
-    } catch (e) {
-      const err = asError(e)
-      if (err instanceof ApiError && err.code === 'ausgebucht') {
-        // Nothing was booked. Show the fresh availability and let the family choose again.
-        this.full = (err.extra['tage'] as string[]) ?? []
-        this.days = (err.extra['verfuegbarkeit'] as Day[]) ?? this.days
-        for (const d of this.days) if (d.frei <= 0 && !this.waitlist) this.choice.delete(d.id)
-        this.key = requestKey()
-        this.actionError = err
-        this.go(0)
-        return
-      }
-      this.actionError = err
-      this.errors = err.fields
-      const s = stepOf(err.fields, [['tage', 0], ['kind', 1], ['kontakte', 2], ['bemerkung', 2]])
-      if (s !== null) this.go(s)
-    } finally {
-      this.sending = false
+      days = await api.get<Day[]>(`/ferien/${encodeURIComponent(this.slug)}/tage`)
+    } catch {
+      this.stale = true
       this.requestUpdate()
+      return
     }
+    this.stale = false
+    this.asOf = berlinTime.format(new Date())
+    this.useDays(days)
   }
-  private dropFull() {
-    for (const d of this.days) if (d.frei <= 0) this.choice.delete(d.id)
+  /** useDays takes fresh numbers. A chosen day that is full now leaves the choice, unless the waitlist is on. */
+  private useDays(days: Day[]) {
+    const before = new Map(this.days.map((d) => [d.id, d.frei]))
+    this.changed = new Set(days.filter((d) => before.has(d.id) && before.get(d.id) !== d.frei).map((d) => d.id))
+    this.days = days
+    const dropped = this.onWaitlist ? [] : days.filter((d) => d.frei <= 0 && this.choice.has(d.id))
+    for (const d of dropped) this.choice.delete(d.id)
+    if (dropped.length) {
+      const names = dropped.map((d) => shortDay(d.datum)).join(', ')
+      this.notice = `${names} ${dropped.length === 1 ? 'ist' : 'sind'} inzwischen voll und wurde${dropped.length === 1 ? '' : 'n'} aus Ihrer Auswahl genommen.`
+      if (this.states['tage'] === 'fertig') this.mark('tage', this.notice)
+    }
+    this.requestUpdate()
   }
-  private chosen() {
-    return this.days.filter((d) => this.choice.has(d.id))
+  async beforeFinal() {
+    await this.refresh()
+  }
+  private status(): string {
+    const chosen = this.days.filter((d) => this.choice.has(d.id))
+    if (chosen.length === 0) return 'Noch kein Tag gewählt'
+    const wait = chosen.filter((d) => d.frei <= 0).length
+    const n = (k: number) => `${k} ${k === 1 ? 'Tag' : 'Tage'}`
+    const count = wait ? `${n(chosen.length - wait)}, ${n(wait)} Warteliste` : `${n(chosen.length)} gewählt`
+    const t = commonPick(this.choice)
+    const all = [...this.choice.values()].every(Boolean)
+    return `${count} · ${t && all ? `Abholung ${t}` : all ? 'Abholung je Tag' : 'Abholung fehlt'}`
+  }
+  sections(): SectionDef[] {
+    const p = this.period!
+    return [
+      {
+        id: 'tage', title: 'Tage und Abholzeit', prefixes: ['tage', 'warteliste'],
+        validate: () => choiceErrors(this.choice),
+        summary: () => `${choiceSummary(this.choice, this.days)}${this.days.some((d) => this.choice.has(d.id) && d.frei <= 0) ? ' (volle Tage auf der Warteliste)' : ''}`,
+        status: () => this.status(),
+        body: () => html`<p class="as-of-line"><span>Freie Plätze: Stand ${this.asOf} Uhr${this.stale ? ', Aktualisierung nicht möglich' : ' (wird laufend aktualisiert)'}</span>
+            ${this.choice.size ? html`<button type="button" class="link" @click=${() => { this.choice.clear(); this.requestUpdate() }}>Auswahl leeren</button>` : nothing}</p>
+          ${this.notice && this.reasons['tage'] !== this.notice ? html`<fv-meldung>${this.notice}</fv-meldung>` : nothing}
+          <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${this.onWaitlist} .errors=${this.errors} .changed=${this.changed}
+            @choice-change=${() => { this.notice = ''; this.requestUpdate() }}></bt-tageswahl>
+          ${p.warteliste
+            ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => {
+                this.waitlist = (e.target as HTMLInputElement).checked
+                if (!this.waitlist) for (const d of this.days) if (d.frei <= 0) this.choice.delete(d.id)
+                this.requestUpdate()
+              }} /><span>Volle Tage auf die Warteliste setzen. Sonst wird bei einem vollen Tag nichts gebucht.</span></label>`
+            : nothing}
+          <p class="hint">Alle gewählten Tage werden zusammen gebucht. Ist ein Tag voll, wird keiner gebucht.</p>`,
+      },
+      ...childSections(this),
+    ]
+  }
+  finalNote() {
+    return this.period?.bestaetigung_per_link
+      ? html`<p><strong>Nach dem Senden erhalten Sie eine E-Mail. Die Plätze sind erst mit Ihrem Klick auf den Link darin gebucht.</strong></p>`
+      : nothing
+  }
+  async send() {
+    this.result = await api.post<BookingResult>(`/ferien/${encodeURIComponent(this.slug)}/buchungen`, {
+      vorgang: this.key, webseite: this.trap || undefined, ...entryBody(this.entry),
+      tage: [...this.choice].map(([tag, ende]) => ({ tag, ende })),
+      warteliste: this.waitlist || undefined,
+      datenschutz_fassung: this.period!.datenschutz?.fassung ?? 0,
+    })
+  }
+  applyServerError(err: ApiError) {
+    if (err.code !== 'ausgebucht') return super.applyServerError(err)
+    // Nothing was booked. Show the fresh numbers and let the family choose again with a new request key.
+    const full = (err.extra['tage'] as string[]) ?? []
+    this.actionError = null
+    this.notice = ''
+    const days = (err.extra['verfuegbarkeit'] as Day[]) ?? this.days
+    this.days = days
+    if (!this.onWaitlist) for (const d of days) if (d.frei <= 0) this.choice.delete(d.id)
+    this.key = requestKey()
+    this.mark('tage', `Nicht gebucht. Inzwischen voll: ${full.map(shortDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie neu.`)
+    this.edit('tage')
+  }
+  private another() {
+    this.result = null
+    this.entry = newChild(this.entry)
+    this.restart(['tage', 'kontakt'])
+    void this.refresh()
   }
   view() {
     const p = this.period!
-    if (!p.offen && this.step < 4) {
-      return html`<h1>${p.bezeichnung}</h1><fv-meldung>Die Anmeldung ist geschlossen.${p.anmeldung_bis ? ` Sie lief bis ${instant(p.anmeldung_bis)}.` : ''}</fv-meldung>`
-    }
-    const submit = (fn: () => void) => (e: Event) => {
-      e.preventDefault()
-      fn()
-    }
-    let body
-    switch (this.step) {
-      case 0:
-        body = html`<form @submit=${submit(() => this.next(this.choice.size === 0 ? { tage: 'pflicht' } : {}))} novalidate>
-          ${p.hinweis ? html`<p class="hint">${p.hinweis}</p>` : nothing}
-          ${p.hinweis_text?.inhalt ? html`<pre class="text">${p.hinweis_text.inhalt}</pre>` : nothing}
-          ${this.full.length ? html`<fv-meldung kind="fehler"><strong>Nicht gebucht.</strong> Inzwischen ausgebucht: ${this.full.map(weekdayDay).join(', ')}. Es wurde kein Tag gebucht. Bitte wählen Sie erneut.</fv-meldung>` : nothing}
-          <bt-tageswahl .days=${this.days} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${this.errors}></bt-tageswahl>
-          ${p.warteliste
-            ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; if (!this.waitlist) this.dropFull(); this.requestUpdate() }} />
-                <span>Volle Tage auf die Warteliste setzen. Sonst wird bei einem vollen Tag nichts gebucht.</span></label>`
-            : html`<p class="hint">Alle gewählten Tage werden zusammen gebucht. Ist ein Tag voll, wird keiner gebucht.</p>`}
-          ${this.nav()}</form>`
-        break
-      case 1:
-        body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kind')))} novalidate>
-          <bt-kontakte section="kind" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
-        break
-      case 2:
-        body = html`<form @submit=${submit(() => this.next(missing(this.entry, 'kontakte')))} novalidate>
-          <bt-kontakte section="kontakte" .data=${this.entry} .errors=${this.errors}></bt-kontakte>${this.nav()}</form>`
-        break
-      case 3:
-        body = html`<form @submit=${submit(() => {
-          if (!this.consent) return this.next({ datenschutz: 'pflicht' })
-          void this.send()
-        })} novalidate>
-          <h2>Bitte prüfen</h2>
-          ${entrySummary(this.entry)}
-          <h3>Tage</h3>
-          <ul>${this.chosen().map((d) => html`<li>${weekdayDay(d.datum)}, Abholung ${this.choice.get(d.id)} Uhr${d.frei <= 0 ? ' (Warteliste)' : ''}</li>`)}</ul>
-          ${this.privacy(p.datenschutz)}
-          ${this.nav('Verbindlich buchen')}</form>`
-        break
-      default:
-        body = html`<bt-ergebnis>
+    const r = this.result
+    if (r)
+      return html`<h1>${p.bezeichnung}</h1><bt-ergebnis>
           <div class="result">
-            <h2>${this.result!.vorlaeufig ? 'Bitte bestätigen' : this.result!.tage.length ? 'Zusage' : 'Auf der Warteliste'}</h2>
-            <p>Buchungsnummer</p><p class="number">${this.result!.buchungsnummer}</p>
-            ${this.result!.tage.length ? html`<p>Zugesagt: ${this.result!.tage.map(weekdayDay).join(', ')}</p>` : nothing}
-            ${this.result!.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${this.result!.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
-            ${this.result!.vorlaeufig
-              ? html`<p><strong>Die Plätze sind nur reserviert.</strong> Bitte bestätigen Sie die Buchung über den Link in der E-Mail bis ${instant(this.result!.bestaetigen_bis)}. Ohne Bestätigung verfallen die Plätze.</p>`
+            <h2>${r.vorlaeufig ? 'Bitte bestätigen' : r.tage.length ? 'Zusage' : 'Auf der Warteliste'}</h2>
+            <p>Buchungsnummer</p><p class="number">${r.buchungsnummer}</p>
+            ${r.tage.length ? html`<p>Zugesagt: ${r.tage.map(weekdayDay).join(', ')}</p>` : nothing}
+            ${r.warteliste?.length ? html`<p>Warteliste (noch keine Zusage): ${r.warteliste.map(weekdayDay).join(', ')}</p>` : nothing}
+            ${r.vorlaeufig
+              ? html`<p><strong>Die Plätze sind nur reserviert.</strong> Bitte bestätigen Sie die Buchung über den Link in der E-Mail bis ${instant(r.bestaetigen_bis)}. Ohne Bestätigung verfallen die Plätze.</p>`
               : html`<p>Sie erhalten eine Bestätigung per E-Mail. Für Änderungen nennen Sie bitte die Buchungsnummer.</p>`}
           </div></bt-ergebnis>
-          <p class="buttons"><button type="button" class="primary" @click=${() => { this.result = null; this.full = []; this.sibling(1); void this.reload() }}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
-    }
+          <p class="buttons"><button type="button" class="primary" @click=${() => this.another()}>Weiteres Kind buchen</button> <a href="/">Zur Übersicht</a></p>`
+    if (!p.offen) return closed(p)
     return html`<h1>${p.bezeichnung}</h1>
-      <fv-schritte .steps=${this.steps} .current=${this.step}></fv-schritte>
-      ${this.actionError && this.step < 4 && !onlyFieldErrors(this.actionError) && this.actionError.code !== 'ausgebucht'
-        ? html`<fv-meldung kind="fehler">${pageMessage(this.actionError, { word: 'Die Buchung' })}</fv-meldung>`
-        : nothing}
-      ${body}`
-  }
-  render() {
-    if (this.loading && !this.period) return html`<p class="loading">Wird geladen …</p>`
-    if (this.error) return this.loadError()
-    return this.view()
+      <p class="lead">Ferienbetreuung buchen${p.anmeldung_bis ? html` · Anmeldung bis ${instant(p.anmeldung_bis)}` : nothing}</p>
+      ${p.hinweis ? html`<p class="hint">${p.hinweis}</p>` : nothing}
+      ${p.hinweis_text?.inhalt ? html`<pre class="text">${p.hinweis_text.inhalt}</pre>` : nothing}
+      <p class="hint">* Pflichtfeld</p>
+      ${this.renderSections()}`
   }
 }
 

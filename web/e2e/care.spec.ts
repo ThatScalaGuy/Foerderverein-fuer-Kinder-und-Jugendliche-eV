@@ -41,6 +41,7 @@ test('holiday booking: full day books nothing, retry with a fresh choice succeed
   await expect(page.getByRole('heading', { name: 'Sommerferien 2027' })).toBeVisible()
   await page.getByRole('checkbox', { name: /Mo, 02\.08\.2027|02\.08\.2027/ }).check()
   await page.getByRole('checkbox', { name: /03\.08\.2027/ }).check()
+  await page.getByRole('radio', { name: '16:00' }).click()
   await page.getByRole('button', { name: 'Weiter' }).click()
   await fillChild(page)
   await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
@@ -49,8 +50,7 @@ test('holiday booking: full day books nothing, retry with a fresh choice succeed
 
   await expect(page.getByText('Nicht gebucht.')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /03\.08\.2027/ })).toBeDisabled()
-  await page.getByRole('button', { name: 'Weiter' }).click()
-  await page.getByRole('button', { name: 'Weiter' }).click()
+  // Child, contact and consent stay: 2 clicks to book again (K2a).
   await page.getByRole('button', { name: 'Weiter' }).click()
   await page.getByRole('button', { name: 'Verbindlich buchen' }).click()
 
@@ -64,14 +64,16 @@ test('holiday booking: a network error keeps the request key for the retry', asy
   await mockApi(page, {
     'GET /ferien/sommer': period,
     'GET /ferien/sommer/tage': days,
-    'POST /ferien/sommer/buchungen': (route: import('@playwright/test').Route, body: { vorgang: string }) => {
+    'POST /ferien/sommer/buchungen': (route: import('@playwright/test').Route, body: { vorgang: string; tage: unknown }) => {
       keys.push(body.vorgang)
+      expect(body.tage).toEqual([{ tag: 'd1', ende: '12:00' }])
       if (keys.length === 1) return route.abort('failed')
       return route.fulfill({ status: 201, json: { buchungsnummer: 'F-ABCD-1234', tage: ['2027-08-02'] } })
     },
   })
   await page.goto('/ferien/sommer')
   await page.getByRole('checkbox', { name: /02\.08\.2027/ }).check()
+  await page.getByRole('radio', { name: '12:00' }).click()
   await page.getByRole('button', { name: 'Weiter' }).click()
   await fillChild(page)
   await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
@@ -81,6 +83,114 @@ test('holiday booking: a network error keeps the request key for the retry', asy
   await expect(page.getByText('F-ABCD-1234')).toBeVisible()
   expect(keys).toHaveLength(2)
   expect(keys[0]).toEqual(keys[1])
+})
+
+const week = [
+  { id: 'w1', datum: '2027-08-02', kapazitaet: 10, frei: 3, zeiten: ['12:00', '14:00', '16:00'] },
+  { id: 'w2', datum: '2027-08-03', kapazitaet: 10, frei: 1, zeiten: ['12:00', '14:00', '16:00'] },
+  { id: 'w3', datum: '2027-08-04', kapazitaet: 10, frei: 0, zeiten: ['12:00', '14:00', '16:00'] },
+  { id: 'w4', datum: '2027-08-05', kapazitaet: 10, frei: 5, zeiten: ['12:00', '14:00', '16:00'] },
+  { id: 'w5', datum: '2027-08-06', kapazitaet: 10, frei: 5, zeiten: ['12:00', '14:00', '16:00'] },
+  { id: 'w6', datum: '2027-08-09', kapazitaet: 10, frei: 8, zeiten: ['12:00'] },
+]
+
+test('holiday: "Ganze Woche" takes only free days, the bar counts them, 7 clicks to book (K2)', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await mockApi(page, {
+    'GET /ferien/sommer': { ...period, zeiten: ['12:00', '14:00', '16:00'], bestaetigung_per_link: true },
+    'GET /ferien/sommer/tage': week,
+    'POST /ferien/sommer/buchungen': (route: Route, body: Record<string, unknown>) => {
+      sent.push(body)
+      return route.fulfill({ status: 201, json: { buchungsnummer: 'F-1', tage: [], vorlaeufig: true, bestaetigen_bis: '2027-07-03T10:00:00Z' } })
+    },
+  })
+  await page.goto('/ferien/sommer')
+  await expect(page.getByText('Noch kein Tag gewählt')).toBeVisible()
+  let clicks = 0
+  const click = async (l: import('@playwright/test').Locator) => {
+    clicks++
+    await l.click()
+  }
+  await click(page.getByRole('button', { name: 'Ganze Woche 02.08. bis 06.08.' }))
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4)
+  await expect(page.getByRole('checkbox', { name: /04\.08\.2027/ })).not.toBeChecked()
+  await expect(page.getByText('4 Tage gewählt · Abholung fehlt')).toBeVisible()
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+  await click(page.getByRole('radio', { name: '16:00' }))
+  await expect(page.getByText('4 Tage gewählt · Abholung 16:00')).toBeVisible()
+  await noSideScroll(page)
+  await click(page.getByRole('button', { name: 'Weiter' }))
+  await page.getByLabel('Vorname').fill('Mia')
+  await page.getByLabel('Nachname').fill('Muster')
+  await page.getByLabel('Klasse').fill('2b')
+  await click(page.getByRole('button', { name: 'Weiter' }))
+  await page.getByLabel('Name').fill('Eva Muster')
+  await page.getByLabel('Telefon').fill('0931 1234')
+  await page.getByLabel('E-Mail').fill('eva@example.org')
+  await click(page.getByRole('button', { name: 'Weiter' }))
+  await expect(page.getByText('Die Plätze sind erst mit Ihrem Klick auf den Link darin gebucht.')).toBeVisible()
+  await click(page.getByLabel('Ich habe die Datenschutzhinweise gelesen.'))
+  await click(page.getByRole('button', { name: 'Verbindlich buchen' }))
+  await expect(page.getByRole('heading', { name: 'Bitte bestätigen' })).toBeVisible()
+  expect(clicks).toBe(7)
+  expect(sent[0].tage).toEqual(['w1', 'w2', 'w4', 'w5'].map((tag) => ({ tag, ende: '16:00' })))
+  expect(sent[0]).toMatchObject({ kind: { vorname: 'Mia' }, kontakte: [{ name: 'Eva Muster', telefon: '0931 1234', email: 'eva@example.org' }], datenschutz_fassung: 1 })
+})
+
+test('holiday: a chosen day that gets full is taken out after 60 seconds', async ({ page }) => {
+  await page.clock.install()
+  let calls = 0
+  await mockApi(page, {
+    'GET /ferien/sommer': period,
+    'GET /ferien/sommer/tage': (route: Route) => route.fulfill({ json: calls++ === 0 ? days : [days[0], { ...days[1], frei: 0 }] }),
+  })
+  await page.goto('/ferien/sommer')
+  await page.getByRole('checkbox', { name: /02\.08\.2027/ }).check()
+  await page.getByRole('checkbox', { name: /03\.08\.2027/ }).check()
+  await page.getByRole('radio', { name: '12:00' }).click()
+  await expect(page.getByText('2 Tage gewählt · Abholung 12:00')).toBeVisible()
+  await page.clock.runFor(61_000)
+  await expect(page.getByText('Di 03.08. ist inzwischen voll und wurde aus Ihrer Auswahl genommen.')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /03\.08\.2027/ })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: /03\.08\.2027/ })).toBeDisabled()
+  await expect(page.getByText('1 Tag gewählt · Abholung 12:00')).toBeVisible()
+  expect(calls).toBe(2)
+})
+
+test('holiday: "Weiteres Kind buchen" keeps days and contact and sends a new request key', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await mockApi(page, {
+    'GET /ferien/sommer': period,
+    'GET /ferien/sommer/tage': days,
+    'POST /ferien/sommer/buchungen': (route: Route, body: Record<string, unknown>) => {
+      sent.push(body)
+      return route.fulfill({ status: 201, json: { buchungsnummer: `F-${sent.length}`, tage: ['2027-08-02'] } })
+    },
+  })
+  await page.goto('/ferien/sommer')
+  await page.getByRole('checkbox', { name: /02\.08\.2027/ }).check()
+  await page.getByRole('radio', { name: '16:00' }).click()
+  await page.getByRole('button', { name: 'Weiter' }).click()
+  await fillChild(page)
+  await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
+  await page.getByRole('button', { name: 'Verbindlich buchen' }).click()
+  await expect(page.getByText('F-1')).toBeVisible()
+  await page.getByRole('button', { name: 'Weiteres Kind buchen' }).click()
+  await page.getByLabel('Vorname').fill('Ben')
+  await page.getByLabel('Nachname').fill('Muster')
+  await page.getByRole('button', { name: 'Weiter' }).click()
+  await page.getByLabel('Ich habe die Datenschutzhinweise gelesen.').check()
+  await page.getByRole('button', { name: 'Verbindlich buchen' }).click()
+  await expect(page.getByText('F-2')).toBeVisible()
+  expect(sent[1].vorgang).not.toEqual(sent[0].vorgang)
+  expect(sent[1]).toMatchObject({ kind: { vorname: 'Ben', klasse: '2b' }, kontakte: sent[0].kontakte, tage: [{ tag: 'd1', ende: '16:00' }] })
+})
+
+test('/ferien goes to the form when exactly one period is open', async ({ page }) => {
+  await mockApi(page, { 'GET /ferien': { offen: [period], demnaechst: [] }, 'GET /ferien/sommer': period, 'GET /ferien/sommer/tage': days })
+  await page.goto('/ferien')
+  await expect(page).toHaveURL(/\/ferien\/sommer$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Sommerferien 2027' })).toBeVisible()
 })
 
 test('closed period shows the deadline and no form', async ({ page }) => {

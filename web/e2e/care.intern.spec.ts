@@ -114,6 +114,35 @@ test('staff lunch entry: a day without a time is not sent', async ({ page }) => 
   expect(sent).toHaveLength(0)
 })
 
+test('staff holiday booking uses the week grid and needs a pickup time', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await mockApi(page, {
+    'GET /internal/me': lead,
+    'GET /internal/holiday/periods/sommer': holiday,
+    'POST /internal/holiday/periods/p1/bookings': (route: Route, body: Record<string, unknown>) => {
+      sent.push(body)
+      return route.fulfill({ status: 201, json: { id: 'b1' } })
+    },
+    'GET /internal/holiday/bookings/b1': { id: 'b1' },
+  })
+  await page.goto('/internal/holiday/sommer/bookings/new')
+  const cell = page.getByRole('checkbox', { name: 'Mo, 02.08.2027, 9 Plätze frei, 1 gebucht' })
+  await cell.check()
+  await page.getByLabel('Vorname').fill('Mia')
+  await page.getByLabel('Nachname').fill('Muster')
+  await page.getByLabel('Klasse').fill('2b')
+  await page.getByLabel('Name').first().fill('Eva Muster')
+  await page.getByLabel('Telefon').first().fill('1')
+  await page.getByLabel('E-Mail').fill('eva@example.org')
+  await page.getByRole('button', { name: 'Buchen' }).click()
+  await expect(page.getByText('Bitte für jeden gewählten Tag eine Abholzeit wählen.').first()).toBeVisible()
+  expect(sent).toHaveLength(0)
+  await page.getByRole('radio', { name: '12:00' }).click()
+  await page.getByRole('button', { name: 'Buchen' }).click()
+  await expect(page).toHaveURL(/\/bookings\/b1$/)
+  expect(sent[0].tage).toEqual([{ tag: 'd1', ende: '12:00' }])
+})
+
 const today = { datum: '2027-03-01', naechste_ferientage: [] }
 
 for (const [who, rollen, seen, hidden] of [

@@ -8,7 +8,7 @@ import { navigate } from '../../ui/src/router'
 import type { Column } from '../../ui/src/elements'
 import { confirmDialog } from '../../ui/src/feedback'
 import { emptyEntry, entryBody, entrySummary, type Entry } from './entry'
-import type { Day } from './plan'
+import { checkChoice, type Day } from './plan'
 import { isLead, loadGroups, reminderFields, type Group, type Reminder, statusButtons, statusLabel, windowText, val, type Holiday, type DayInfo } from './common'
 
 const placeStatus: Record<string, string> = { belegt: 'belegt', storniert: 'storniert', warteliste: 'Warteliste' }
@@ -318,7 +318,7 @@ export class BtBookingEntry extends Page {
     return html`<h1>Buchung erfassen: ${p.bezeichnung}</h1>
       ${full.length ? html`<p class="full">Ausgebucht: ${full.map(weekdayDay).join(', ')}. Es wurde nichts gebucht.</p>` : nothing}
       <form @submit=${(e: Event) => { e.preventDefault(); void this.save() }} novalidate>
-        <bt-tageswahl .days=${p.tage as Day[]} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${errs}></bt-tageswahl>
+        <bt-tageswahl staff .days=${p.tage as Day[]} .choice=${this.choice} ?waitlist=${p.warteliste && this.waitlist} .errors=${errs}></bt-tageswahl>
         ${p.warteliste ? html`<label class="check"><input type="checkbox" .checked=${this.waitlist} @change=${(e: Event) => { this.waitlist = (e.target as HTMLInputElement).checked; if (!this.waitlist) for (const d of p.tage) if (d.frei <= 0) this.choice.delete(d.id); this.requestUpdate() }} /><span>Volle Tage auf die Warteliste</span></label>` : nothing}
         <bt-kontakte section="kind" .data=${this.entry} .errors=${errs}></bt-kontakte>
         <bt-kontakte section="kontakte" .data=${this.entry} .errors=${errs}></bt-kontakte>
@@ -328,6 +328,7 @@ export class BtBookingEntry extends Page {
   private async save() {
     let id = ''
     const ok = await this.act(async () => {
+      checkChoice(this.choice)
       id = (await api.post<{ id: string }>(`/internal/holiday/periods/${this.p!.id}/bookings`, {
         vorgang: this.key, ...entryBody(this.entry), tage: [...this.choice].map(([tag, ende]) => ({ tag, ende })), warteliste: this.waitlist || undefined, datenschutz_fassung: 0,
       })).id

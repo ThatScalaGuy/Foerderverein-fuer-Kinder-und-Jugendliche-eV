@@ -4,7 +4,7 @@
 import { html, nothing } from 'lit'
 import { live } from 'lit/directives/live.js'
 import { LightElement, fieldText } from '../../ui/src/elements'
-import { weekdays, weekdayDay } from '../../ui/src/format'
+import { addDays, day, weekdays, weekdayDay } from '../../ui/src/format'
 import { ApiError } from '../../ui/src/api'
 import '../../ui/src/chips'
 
@@ -245,44 +245,173 @@ export interface Day {
   warteliste?: number
 }
 
-/** bt-tageswahl: shows free places, locks full days unless the waitlist is on. Edits choice (day id → end) in place. */
+/** Week is one row of the holiday grid. cols holds a day or null per column, Monday first. */
+export interface Week {
+  monday: string
+  cols: (Day | null)[]
+}
+
+const dayShort = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+const weekdayOf = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay()
+/** shortDay: "Di 03.08." */
+export const shortDay = (d: string) => `${dayShort[weekdayOf(d)]} ${day(d).slice(0, 6)}`
+
+/** weeksOf groups days into calendar weeks with 5 columns, or 7 when a day falls on a weekend. */
+export function weeksOf(days: Day[]): { weeks: Week[]; cols: number } {
+  const cols = days.some((d) => [0, 6].includes(weekdayOf(d.datum))) ? 7 : 5
+  const weeks: Week[] = []
+  for (const d of [...days].sort((a, b) => a.datum.localeCompare(b.datum))) {
+    const idx = (weekdayOf(d.datum) + 6) % 7
+    const monday = addDays(d.datum, -idx)
+    let w = weeks.find((x) => x.monday === monday)
+    if (!w) weeks.push((w = { monday, cols: Array(cols).fill(null) }))
+    w.cols[idx] = d
+  }
+  return { weeks, cols }
+}
+
+/** Choice maps a day id to the pickup time. "" means no time chosen yet. */
+export type Choice = Map<string, string>
+
+/** commonPick is the pickup time all chosen days with a time share, or "". */
+export function commonPick(choice: Choice): string {
+  const t = new Set([...choice.values()].filter(Boolean))
+  return t.size === 1 ? [...t][0] : ''
+}
+
+/** choiceErrors checks the days like the server: at least one, at most 60, each with a pickup time. */
+export function choiceErrors(choice: Choice): Record<string, string> {
+  if (choice.size === 0) return { tage: 'pflicht' }
+  if (choice.size > 60) return { tage: 'zu_viele' }
+  if ([...choice.values()].some((t) => !t)) return { tage: 'ungueltig' }
+  return {}
+}
+
+/** checkChoice throws the errors of choiceErrors as an API error, for staff forms. */
+export function checkChoice(choice: Choice): void {
+  const f = choiceErrors(choice)
+  if (Object.keys(f).length) throw new ApiError(422, 'validierung', '', f)
+}
+
+/** choiceSummary: "Mo 02.08., Di 03.08. um 16:00 · Mi 04.08. um 12:00". */
+export function choiceSummary(choice: Choice, days: Day[]): string {
+  const parts: [string[], string][] = []
+  for (const d of days) {
+    if (!choice.has(d.id)) continue
+    const t = choice.get(d.id)!
+    const p = parts.find(([, x]) => x === t)
+    if (p) p[0].push(shortDay(d.datum))
+    else parts.push([[shortDay(d.datum)], t])
+  }
+  return parts.map(([n, t]) => `${n.join(', ')} um ${t}`).join(' · ')
+}
+
+function places(d: Day, waitlist: boolean): { text: string; long: string; cls: string } {
+  if (d.frei <= 0) return waitlist ? { text: 'voll · Warteliste', long: 'voll, Warteliste möglich', cls: 'full' } : { text: 'voll', long: 'voll', cls: 'full' }
+  if (d.frei === 1) return { text: '1 frei · letzter Platz', long: '1 Platz frei, letzter Platz', cls: 'last' }
+  return { text: `${d.frei} frei`, long: `${d.frei} Plätze frei`, cls: '' }
+}
+
+/** bt-tageswahl: week grid of the holiday days with free places. Full days are locked unless the waitlist is on.
+ * Edits choice (day id to pickup time) in place. A new day gets no pickup time unless one is chosen for all. */
 export class BtDayChoice extends LightElement {
-  static properties = { days: { attribute: false }, choice: { attribute: false }, waitlist: { type: Boolean }, errors: { attribute: false } }
+  static properties = {
+    days: { attribute: false }, choice: { attribute: false }, waitlist: { type: Boolean }, errors: { attribute: false },
+    staff: { type: Boolean }, changed: { attribute: false }, perDay: { state: true },
+  }
   declare days: Day[]
-  declare choice: Map<string, string>
+  declare choice: Choice
   declare waitlist: boolean
   declare errors: Record<string, string>
+  /** staff shows booked and waiting numbers in each cell. */
+  declare staff: boolean
+  /** changed holds day ids whose numbers changed with the last refresh; they light up once. */
+  declare changed: Set<string>
+  declare perDay: boolean
   constructor() {
     super()
     this.days = []
     this.waitlist = false
     this.errors = {}
+    this.staff = false
+    this.changed = new Set()
+    this.perDay = false
+  }
+  private emit() {
+    this.requestUpdate()
+    this.dispatchEvent(new Event('choice-change', { bubbles: true }))
+  }
+  private add(d: Day) {
+    const t = commonPick(this.choice)
+    this.choice.set(d.id, t && d.zeiten.includes(t) ? t : '')
+  }
+  private toggleWeek(w: Week) {
+    const free = w.cols.filter((d): d is Day => !!d && d.frei > 0)
+    if (free.every((d) => this.choice.has(d.id))) for (const d of free) this.choice.delete(d.id)
+    else for (const d of free) if (!this.choice.has(d.id)) this.add(d)
+    this.emit()
+  }
+  private cell(d: Day | null) {
+    if (!d) return html`<span class="day-cell empty" aria-hidden="true"></span>`
+    const on = this.choice.has(d.id)
+    const p = places(d, this.waitlist)
+    const locked = d.frei <= 0 && !this.waitlist && !on
+    const extra = this.staff ? `, ${d.gebucht ?? 0} gebucht${d.warteliste ? `, ${d.warteliste} Warteliste` : ''}` : ''
+    return html`<label class="day-cell ${p.cls} ${this.changed.has(d.id) ? 'changed' : ''}">
+      <input type="checkbox" .checked=${live(on)} ?disabled=${locked} aria-label=${`${dayShort[weekdayOf(d.datum)]}, ${day(d.datum)}, ${p.long}${extra}`}
+        @change=${(e: Event) => {
+          if ((e.target as HTMLInputElement).checked) this.add(d)
+          else this.choice.delete(d.id)
+          this.emit()
+        }} />
+      <strong aria-hidden="true">${dayShort[weekdayOf(d.datum)]}</strong><span aria-hidden="true">${day(d.datum).slice(0, 6)}</span>
+      <span aria-hidden="true">${p.text}</span>
+      ${this.staff ? html`<span aria-hidden="true">${d.gebucht ?? 0} geb.${d.warteliste ? ` · ${d.warteliste} WL` : ''}</span>` : nothing}
+    </label>`
+  }
+  private pickup() {
+    const days = this.days.filter((d) => this.choice.has(d.id))
+    if (days.length === 0) return nothing
+    const union = [...new Set(days.flatMap((d) => d.zeiten))].sort()
+    const common = commonPick(this.choice)
+    const missing = days.filter((d) => !this.choice.get(d.id))
+    const differ = !common && missing.length < days.length
+    const open = this.perDay || differ || (missing.length > 0 && missing.length < days.length)
+    const err = this.errors['tage'] === 'ungueltig' || this.errors['tage'] === 'zeit_ungueltig' ? fieldText(this.errors['tage'], 'tage') : ''
+    return html`<fv-chips label="Abholung um" required .value=${live(common)} .options=${union.map((t) => ({ value: t, label: t }))}
+        .hint=${differ ? 'je Tag verschieden' : 'für alle gewählten Tage'} .error=${open ? '' : err}
+        @change=${(e: Event) => {
+          const t = (e.currentTarget as HTMLElement & { value: string }).value
+          for (const d of days) this.choice.set(d.id, d.zeiten.includes(t) ? t : '')
+          this.emit()
+        }}></fv-chips>
+      <button type="button" class="link" aria-expanded=${open ? 'true' : 'false'} @click=${() => (this.perDay = !open)}>Je Tag eine andere Abholzeit</button>
+      ${open
+        ? html`<div class="per-day">${days.map((d) => {
+            const t = this.choice.get(d.id) ?? ''
+            const last = [...this.choice.values()].find(Boolean)
+            return html`${!t && last && !d.zeiten.includes(last) ? html`<p class="day-missing">Am ${weekdayDay(d.datum)} gibt es ${last} nicht. Bitte wählen:</p>` : nothing}
+              <fv-chips label=${weekdayDay(d.datum)} required .value=${live(t)} .options=${d.zeiten.map((x) => ({ value: x, label: x }))}
+              .error=${!t && err ? 'Bitte eine Abholzeit wählen.' : ''}
+              @change=${(e: Event) => { this.choice.set(d.id, (e.currentTarget as HTMLElement & { value: string }).value); this.emit() }}></fv-chips>`
+          })}</div>`
+        : nothing}`
   }
   render() {
-    return html`<fieldset>
-      <legend>Tage</legend>
-      ${this.days.length === 0 ? html`<p>Für diesen Zeitraum sind keine Tage angelegt.</p>` : nothing}
-      ${this.days.map((d) => {
-        const full = d.frei <= 0
-        const on = this.choice.has(d.id)
-        const locked = full && !this.waitlist && !on
-        return html`<div class="tag ${full ? 'full' : ''}">
-          <label class="check"><input type="checkbox" .checked=${on} ?disabled=${locked}
-            @change=${(e: Event) => {
-              if ((e.target as HTMLInputElement).checked) this.choice.set(d.id, d.zeiten[0] ?? '')
-              else this.choice.delete(d.id)
-              this.requestUpdate()
-              this.dispatchEvent(new Event('change', { bubbles: true }))
-            }} />
-            <span><strong>${weekdayDay(d.datum)}</strong> · ${full ? (this.waitlist ? 'ausgebucht, Warteliste möglich' : 'ausgebucht') : `${d.frei} ${d.frei === 1 ? 'Platz' : 'Plätze'} frei`}</span></label>
-          ${on
-            ? html`<fv-auswahl label="Abholung um" .value=${this.choice.get(d.id) ?? ''} .options=${d.zeiten.map((t) => ({ value: t, label: `${t} Uhr` }))}
-                @change=${(e: Event) => this.choice.set(d.id, (e.target as HTMLSelectElement).value)}></fv-auswahl>`
-            : nothing}
-        </div>`
+    const { weeks, cols } = weeksOf(this.days)
+    const dayErr = this.errors['tage'] && !['ungueltig', 'zeit_ungueltig'].includes(this.errors['tage']) ? fieldText(this.errors['tage'], 'tage') : ''
+    return html`${this.days.length === 0 ? html`<p>Für diesen Zeitraum sind keine Tage angelegt.</p>` : nothing}
+      ${weeks.map((w) => {
+        const range = `${day(w.monday).slice(0, 6)} bis ${day(addDays(w.monday, cols - 1)).slice(0, 6)}`
+        const id = `week-${w.monday}`
+        return html`<fieldset class="week" aria-labelledby=${id}>
+          <div class="week-head"><span id=${id}>Woche ${range}</span>
+            <button type="button" aria-label=${`Ganze Woche ${range}`} ?disabled=${!w.cols.some((d) => d && d.frei > 0)} @click=${() => this.toggleWeek(w)}>Ganze Woche</button></div>
+          <div class="week-grid" style=${`--cols: ${cols}`}>${w.cols.map((d) => this.cell(d))}</div>
+        </fieldset>`
       })}
-      ${this.errors['tage'] ? html`<p class="error-text">${fieldText(this.errors['tage'], 'tage')}</p>` : nothing}
-    </fieldset>`
+      ${dayErr ? html`<p class="error-text" role="alert">${dayErr}</p>` : nothing}
+      ${this.pickup()}`
   }
 }
 
