@@ -157,6 +157,24 @@ test('holiday: a chosen day that gets full is taken out after 60 seconds', async
   expect(calls).toBe(2)
 })
 
+test('holiday: a day that got full before the last section sends the parent back to the days', async ({ page }) => {
+  let calls = 0
+  await mockApi(page, {
+    'GET /ferien/sommer': period,
+    'GET /ferien/sommer/tage': (route: Route) => route.fulfill({ json: calls++ === 0 ? days : [days[0], { ...days[1], frei: 0 }] }),
+  })
+  await page.goto('/ferien/sommer')
+  await page.getByRole('checkbox', { name: /02\.08\.2027/ }).check()
+  await page.getByRole('checkbox', { name: /03\.08\.2027/ }).check()
+  await page.getByRole('radio', { name: '12:00' }).click()
+  await page.getByRole('button', { name: 'Weiter' }).click()
+  await fillChild(page)
+  await expect(page.getByText('Di 03.08. ist inzwischen voll und wurde aus Ihrer Auswahl genommen.')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /03\.08\.2027/ })).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Verbindlich buchen' })).toHaveCount(0)
+  await expect(page.getByText('1 Tag gewählt · Abholung 12:00')).toBeVisible()
+})
+
 test('holiday: "Weiteres Kind buchen" keeps days and contact and sends a new request key', async ({ page }) => {
   const sent: Record<string, unknown>[] = []
   await mockApi(page, {

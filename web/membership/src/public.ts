@@ -19,6 +19,7 @@ class MvJoin extends SectionForm {
   bank: Bank = { kontoinhaber: '', iban: '', mandat_zustimmung: false }
   start = ''
   done = false
+  private holderSet = false
   word = 'Der Antrag'
   submitLabel = 'Antrag verbindlich senden'
   async load() {
@@ -58,7 +59,11 @@ class MvJoin extends SectionForm {
         validate: () => bankMissing(this.bank),
         summary: () => `${this.bank.kontoinhaber}, ${masked(this.bank.iban)}, Mandat erteilt`,
         body: () => {
-          if (!this.bank.kontoinhaber) this.bank.kontoinhaber = `${p.vorname} ${p.nachname}`.trim()
+          // Prefill the holder once; a cleared field stays empty.
+          if (!this.holderSet) {
+            this.holderSet = true
+            this.bank.kontoinhaber = `${p.vorname} ${p.nachname}`.trim()
+          }
           return html`<mv-mandat .data=${this.bank} .text=${t.mandat?.inhalt ?? ''} .errors=${this.errors}></mv-mandat>`
         },
       },

@@ -141,6 +141,7 @@ export class MvFamily extends LightElement {
 let pointerDown = false
 document.addEventListener('pointerdown', () => (pointerDown = true), true)
 document.addEventListener('pointerup', () => (pointerDown = false), true)
+document.addEventListener('pointercancel', () => (pointerDown = false), true)
 
 /** mv-mandat edits holder and IBAN; shows the mandate text and the consent box.
  * The IBAN is grouped while typing and checked when the field is left. */
@@ -174,7 +175,15 @@ export class MvMandate extends LightElement {
    * new line would move the target away under the pointer. */
   private leaveIban() {
     const show = () => (this.ibanError = ibanProblem(this.data.iban))
-    if (pointerDown) document.addEventListener('pointerup', () => setTimeout(show), { once: true })
+    if (pointerDown) {
+      const done = () => {
+        document.removeEventListener('pointerup', done)
+        document.removeEventListener('pointercancel', done)
+        setTimeout(show)
+      }
+      document.addEventListener('pointerup', done)
+      document.addEventListener('pointercancel', done)
+    }
     else show()
   }
   render() {
