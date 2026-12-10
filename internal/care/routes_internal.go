@@ -118,12 +118,16 @@ func (b periodBody) apply(a core.App, r *core.Record, isYear bool) ([]string, er
 			set("meal_days", *b.MealDays)
 		}
 		if b.Homework != nil {
-			days := slices.Clone(*b.Homework)
-			for _, wd := range days {
+			days := []string{} // weekday order, no duplicates
+			for _, wd := range *b.Homework {
 				f.If(!slices.Contains(clock.Weekdays, wd), "hausaufgaben_tage", "ungueltig")
 			}
-			slices.Sort(days)
-			set("homework_days", slices.Compact(days))
+			for _, wd := range clock.Weekdays {
+				if slices.Contains(*b.Homework, wd) {
+					days = append(days, wd)
+				}
+			}
+			set("homework_days", days)
 		}
 		if b.Closed != nil {
 			days := slices.Clone(*b.Closed)
