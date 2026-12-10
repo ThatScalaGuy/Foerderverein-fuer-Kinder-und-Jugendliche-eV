@@ -59,6 +59,8 @@ export class FvSearchBox extends LightElement {
 
   private input(e: Event) {
     this.value = (e.target as HTMLInputElement).value
+    // "edit" tells a page that picked a hit that the text no longer names it.
+    this.dispatchEvent(new CustomEvent('edit', { detail: this.value, bubbles: true }))
     clearTimeout(this.timer)
     const q = this.value.trim()
     if (q.length < this.minLength) {

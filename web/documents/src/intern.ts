@@ -426,7 +426,8 @@ class DkShares extends Page {
               : nothing}
             ${other ? html`<fv-feld label="Name der Gruppe" hint="so wie in Pocket ID, zum Beispiel gruppe-kasse" .value=${this.form.empfaenger} .error=${this.fe('empfaenger')} @input=${(e: Event) => { this.form.empfaenger = val(e); this.requestUpdate() }}></fv-feld>` : nothing}`
           : html`<fv-suchfeld label="Person" placeholder="Name oder E-Mail" .value=${this.picked} .load=${(q: string) => this.findPeople(q)}
-              @hit=${(e: CustomEvent<Hit>) => { this.form.empfaenger = e.detail.id!; this.picked = e.detail.label; this.names[e.detail.id!] = e.detail.label; this.requestUpdate() }}></fv-suchfeld>
+              @hit=${(e: CustomEvent<Hit>) => { this.form.empfaenger = e.detail.id!; this.picked = e.detail.label; this.names[e.detail.id!] = e.detail.label; this.requestUpdate() }}
+              @edit=${(e: CustomEvent<string>) => { if (this.form.empfaenger) { this.form.empfaenger = ''; this.picked = e.detail; this.requestUpdate() } }}></fv-suchfeld>
             <p class="hint">Nur Personen, die sich schon einmal angemeldet haben.</p>
             ${this.fe('empfaenger') ? html`<p class="error-text">${this.fe('empfaenger')}</p>` : nothing}`}
         <fv-auswahl label="Recht" .value=${this.form.recht} .options=${[{ value: 'lesen', label: 'lesen' }, { value: 'schreiben', label: 'lesen und schreiben' }]} @change=${(e: Event) => (this.form.recht = val(e))}></fv-auswahl>

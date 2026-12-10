@@ -619,7 +619,8 @@ class MvCancellationReview extends Page {
                       ${proposals.length === 0 ? html`<p class="hint">Kein passendes Mitglied gefunden. Bitte suchen.</p>` : nothing}
                       <fv-suchfeld label=${proposals.length ? 'Anderes Mitglied suchen' : 'Mitglied suchen'} placeholder="Name oder Nummer" .value=${this.picked?.label ?? ''}
                         .load=${async (q: string) => (await memberHits(q)).filter((h) => h.id)}
-                        @hit=${(e: CustomEvent<Hit>) => { this.picked = e.detail; this.member = e.detail.id!; this.requestUpdate() }}></fv-suchfeld>
+                        @hit=${(e: CustomEvent<Hit>) => { this.picked = e.detail; this.member = e.detail.id!; this.requestUpdate() }}
+                        @edit=${(e: CustomEvent<string>) => { if (this.picked) { this.picked = { label: e.detail }; this.member = ''; this.requestUpdate() } }}></fv-suchfeld>
                     </fieldset>`}
                 <fv-feld label="Wirksam zum" type="date" required hint=${`Vorschlag laut Satzung: ${day(c.ende_vorschlag)}`} .value=${this.effective} .error=${this.fe('wirksam_zum')} @input=${(e: Event) => (this.effective = val(e))}></fv-feld>
                 <p class="buttons"><button class="primary" ?disabled=${this.busy || !this.member}>${assigned ? 'Kündigung bestätigen' : 'Zuordnen und bestätigen'}</button></p>

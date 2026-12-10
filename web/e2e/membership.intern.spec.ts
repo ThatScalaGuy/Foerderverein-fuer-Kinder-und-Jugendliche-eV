@@ -566,6 +566,12 @@ test('K9: without a suggestion the member is found by name; a failed confirm kee
   await box.pressSequentially('altm')
   await page.getByRole('option', { name: /Altmann, Anna/ }).click()
   await expect(box).toHaveValue('Altmann, Anna')
+  // Editing the text after a pick drops the pick, so no other member can be cancelled by mistake.
+  await box.press('Backspace')
+  await expect(box).toHaveValue('Altmann, Ann')
+  await expect(page.getByRole('button', { name: 'Zuordnen und bestätigen' })).toBeDisabled()
+  await box.press('a')
+  await page.getByRole('option', { name: /Altmann, Anna/ }).click()
   await page.getByRole('button', { name: 'Zuordnen und bestätigen' }).click()
   // The page shows the new state; the error stands above the button.
   await expect(page.getByRole('button', { name: 'Kündigung bestätigen' })).toBeVisible()

@@ -262,12 +262,15 @@ export async function startIntern(service: string, nav: NavGroup[] | (() => NavG
   // The page is keyed by the address at navigation time. Filters written with setQuery and redraws
   // for new counters keep the page and its state.
   let key = ''
+  let navs = 0
   let content: TemplateResult | null = null
   const route = () => {
     // People with only the ops group have no start page of their own.
     if ((location.pathname === '/internal' || location.pathname === '/internal/') && first && first !== '/internal/') history.replaceState(null, '', first)
     content = resolve(routes) ?? html`<h1>Seite nicht gefunden</h1>`
-    key = location.pathname + location.search
+    // A new key on every navigation: setQuery changes the address without one, so the address alone
+    // can match a page that has since changed its filters.
+    key = String(++navs)
     draw()
   }
   const draw = () => {

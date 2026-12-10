@@ -106,6 +106,11 @@ test('share to an own group without typing, to a person by name', async ({ page 
   await person.pressSequentially('ber')
   await page.getByRole('option', { name: /Berta Beispiel/ }).click()
   await expect(person).toHaveValue('Berta Beispiel')
+  // Editing the text after a pick drops the pick.
+  await person.press('Backspace')
+  await expect(d.getByRole('button', { name: 'Freigeben' })).toBeDisabled()
+  await person.press('l')
+  await page.getByRole('option', { name: /Berta Beispiel/ }).click()
   await d.getByRole('button', { name: 'Freigeben' }).click()
   await expect.poll(() => sent.length).toBe(2)
   expect(sent[1]).toEqual({ ordner: 'f1', art: 'person', empfaenger: 'sub-77', recht: 'lesen' })

@@ -260,6 +260,13 @@ class BtHolidayForm extends SectionForm {
     for (const d of dropped) this.choice.delete(d.id)
     // A day the staff removed cannot be booked.
     for (const id of [...this.choice.keys()]) if (!days.some((d) => d.id === id)) this.choice.delete(id)
+    // A pickup time the staff removed must be chosen again, or the server refuses the booking.
+    let retimed = false
+    for (const d of days) {
+      const t = this.choice.get(d.id)
+      if (t && !d.zeiten.includes(t)) { this.choice.set(d.id, ''); retimed = true }
+    }
+    if (retimed && this.states['tage'] === 'fertig') this.mark('tage', 'Eine Abholzeit gibt es nicht mehr. Bitte neu wählen.')
     this.choice = new Map(this.choice)
     if (dropped.length) {
       const names = dropped.map((d) => shortDay(d.datum)).join(', ')
