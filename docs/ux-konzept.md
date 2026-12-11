@@ -283,6 +283,10 @@ Die Suche läuft in drei Stufen: genauer Schlüssel `feld.code`, dann Muster mit
 | `wochenplan.*.essen.pflicht` | „Bitte für {Wochentag} ein Essen oder ‚kein Essen‘ wählen.“ |
 | `wochenplan.*.essen.kein_essenstag` | „Am {Wochentag} gibt es kein Mittagessen.“ |
 | `wochenplan.*.essen.ohne_betreuung` | „Essen gibt es nur an Tagen mit Betreuung.“ |
+| `wochenplan.*.hausaufgaben.ohne_betreuung` | „Hausaufgabenbetreuung gibt es nur an Tagen mit Betreuung.“ |
+| `wochenplan.*.hausaufgaben.nicht_moeglich` | „Am {Wochentag} gibt es zu dieser Zeit keine Hausaufgabenbetreuung.“ |
+| `wochenplan.kein_tarif` | „Für diese Auswahl gibt es keinen Tarif. Bitte weniger Tage oder kürzere Zeiten wählen.“ |
+| `mitglied.pflicht` | „Bitte Ja oder Nein wählen.“ |
 | `beginn.pflicht`, `beginn.ungueltig`, `beginn.ausserhalb` | „Der erste Betreuungstag muss im Schuljahr liegen ({Beginn} bis {Ende}).“ |
 | `gueltig_ab.ausserhalb` | „Das Datum muss im Schuljahr liegen.“ |
 | `gueltig_ab.vergangenheit` | „Das Datum liegt in der Vergangenheit.“ |

@@ -25,6 +25,10 @@ export const fieldTexts: Record<string, string> = {
   'wochenplan.*.essen.pflicht': 'Bitte für {Wochentag} ein Essen oder ‚kein Essen‘ wählen.',
   'wochenplan.*.essen.kein_essenstag': 'Am {Wochentag} gibt es kein Mittagessen.',
   'wochenplan.*.essen.ohne_betreuung': 'Essen gibt es nur an Tagen mit Betreuung.',
+  'wochenplan.*.hausaufgaben.ohne_betreuung': 'Hausaufgabenbetreuung gibt es nur an Tagen mit Betreuung.',
+  'wochenplan.*.hausaufgaben.nicht_moeglich': 'Am {Wochentag} gibt es zu dieser Zeit keine Hausaufgabenbetreuung.',
+  'wochenplan.kein_tarif': 'Für diese Auswahl gibt es keinen Tarif. Bitte weniger Tage oder kürzere Zeiten wählen.',
+  'mitglied.pflicht': 'Bitte Ja oder Nein wählen.',
   'beginn.pflicht': 'Der erste Betreuungstag muss im Schuljahr liegen.',
   'beginn.ungueltig': 'Der erste Betreuungstag muss im Schuljahr liegen.',
   'beginn.ausserhalb': 'Der erste Betreuungstag muss im Schuljahr liegen.',
@@ -145,6 +149,9 @@ const labels: Record<string, string> = {
   text: 'Text', inhalt: 'Inhalt', notiz: 'Notiz', datei: 'Datei', eltern: 'Ordner', empfaenger: 'Empfänger', recht: 'Recht',
   schlagworte: 'Schlagworte', kommentar: 'Kommentar', q: 'Suche', datum: 'Datum', rolle: 'Rolle', kind: 'Kind', kontakte: 'Kontakte',
   angehoerige: 'Weitere Personen', erinnerung: 'Erinnerung', essen: 'Essen', tage_liste: 'Tage',
+  hausaufgaben: 'Hausaufgaben', hausaufgaben_tage: 'Hausaufgabentage', tarife: 'Tarife', kurz_bis: 'Lange Tage enden nach',
+  lange_tage: 'davon lange Tage', preis_cent: 'Euro im Monat', aufpreis_nichtmitglied_cent: 'Aufpreis Nichtmitglieder',
+  essen_je_tag_cent: 'Essen je Essenstag',
 }
 const ordinal = ['erster', 'zweiter', 'dritter', 'vierter', 'fünfter']
 
@@ -152,7 +159,7 @@ const ordinal = ['erster', 'zweiter', 'dritter', 'vierter', 'fünfter']
 export function fieldLabel(path: string): string {
   const p = path.split('.')
   const last = p[p.length - 1]
-  if (p[0] === 'wochenplan' && p.length === 3 && WEEKDAYS[p[1]]) return `${p[2] === 'essen' ? 'Essen' : 'Endzeit'} am ${WEEKDAYS[p[1]]}`
+  if (p[0] === 'wochenplan' && p.length === 3 && WEEKDAYS[p[1]]) return `${p[2] === 'essen' ? 'Essen' : p[2] === 'hausaufgaben' ? 'Hausaufgaben' : 'Endzeit'} am ${WEEKDAYS[p[1]]}`
   if (p[0] === 'kontakte' && p.length === 3) return `${labels[last] ?? 'Angabe'} (${ordinal[Number(p[1])] ?? 'weiterer'} Kontakt)`
   if (p[0] === 'angehoerige' && p.length === 3) return `${labels[last] ?? 'Angabe'} (Person ${Number(p[1]) + 1})`
   if (p[0] === 'werte' && p.length === 2) return `Frage ${Number(p[1]) + 1}`
